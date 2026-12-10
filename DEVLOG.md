@@ -2,6 +2,16 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-10 – Day 0b: action combat
+
+- Owner's wish: fight yourself instead of watching automatic fights.
+- Two hands: any weapon, a shield or a potion can be equipped from the backpack. Left click uses the left hand, right click the right hand. Quick slots 1 to 3 for potions.
+- Melee swings and thrusts with reach, arc and knockback, bows shoot arrows from the backpack, staffs cast glowing bolts, shields block attacks from the front.
+- Enemies chase, warn with a red flash and a floor circle, then strike. Dodge roll with Space. Boss intro with a health bar at the top.
+- Loot drops on the floor, gold coins fly to the player, hit stop and screen shake on hits.
+- Armor now always lets at least 40% of a hit through, so weak weapons still work against armored enemies.
+- Metrics now measure seconds to kill every enemy with every weapon. Warnings: hammer slightly too strong against the boss (11.9s), frost staff too weak (8.6s for a slime).
+
 ## 2026-12-10 – Day 0: from Tetris to a dungeon
 
 - Started from the original Tetris game (first commit) and rebuilt it into a dungeon crawler.

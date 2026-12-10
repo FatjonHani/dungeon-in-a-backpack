@@ -7,50 +7,53 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { Backpack } from '../src/logic/backpack';
-import { ENEMIES, scaleEnemy, simulateCombat, statsFromBackpack, type EnemyId } from '../src/logic/combat';
+import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { allRoomsReachable, generateDungeon } from '../src/logic/dungeon';
 import { createItem, isWeapon, ITEMS } from '../src/logic/items';
 import { createRng } from '../src/logic/rng';
+import { applyElements, handProfile, rollHit, statusDps } from '../src/logic/weapons';
 
 const RUNS = 300;
 const enemies: EnemyId[] = ['slime', 'skeleton', 'pumpkin', 'zombie', 'orc'];
 
-type Balance = { item: string; winRate: Record<string, number>; avgHpLeft: number; avgSeconds: number; dps: number };
+type Balance = { item: string; ttk: Record<string, number>; dps: number };
 
-function fight(weapon: string, enemy: EnemyId, floor: number) {
-  let wins = 0, hpLeft = 0, seconds = 0;
+/** Seconds a weapon needs to kill an enemy on floor 1 when every attack hits (action fight). */
+function timeToKill(weapon: string, enemy: EnemyId): number {
+  const stats = scaleEnemy(ENEMIES[enemy], 1);
+  const bag = new Backpack();
+  const item = createItem(weapon);
+  bag.place(item, 0, 0);
+  const profile = handProfile(bag, item);
+  let total = 0;
   for (let seed = 1; seed <= RUNS; seed++) {
-    const bag = new Backpack();
-    bag.place(createItem(weapon), 0, 0);
-    bag.place(createItem('potion'), 8, 0);
-    bag.place(createItem('potion'), 10, 0);
-    if (ITEMS[weapon].kind === 'ranged') bag.place(createItem('arrows', 'iron', 10), 8, 4), bag.place(createItem('arrows', 'iron', 10), 9, 4);
-    const result = simulateCombat(statsFromBackpack(bag), 100, scaleEnemy(ENEMIES[enemy], floor), createRng(seed));
-    if (result.winner === 'player') wins++;
-    hpLeft += result.playerHp;
-    seconds += result.duration;
+    const rng = createRng(seed);
+    let hp = stats.hp, t = 0, status = { burn: 0, poison: 0, slow: 0 }, tick = 0;
+    while (hp > 0 && t < 120) {
+      hp -= rollHit(profile, stats.armor, rng).damage;
+      status = applyElements(status, profile.elements);
+      t += profile.cooldown;
+      tick += profile.cooldown;
+      while (tick >= 1) { tick -= 1; hp -= statusDps(status); status.burn = Math.max(0, status.burn - 1); }
+    }
+    total += t;
   }
-  return { winRate: wins / RUNS, hpLeft: hpLeft / RUNS, seconds: seconds / RUNS };
+  return Math.round((total / RUNS) * 10) / 10;
 }
 
 const balance: Balance[] = [];
 for (const def of Object.values(ITEMS)) {
   if (!isWeapon(def)) continue;
-  const winRate: Record<string, number> = {};
-  let hp = 0, sec = 0;
-  for (const enemy of enemies) {
-    const r = fight(def.id, enemy, 1);
-    winRate[enemy] = Math.round(r.winRate * 100) / 100;
-    hp += r.hpLeft;
-    sec += r.seconds;
-  }
-  balance.push({ item: def.id, winRate, avgHpLeft: Math.round(hp / enemies.length), avgSeconds: Math.round((sec / enemies.length) * 10) / 10, dps: Math.round(((def.damage ?? 0) / (def.cooldown ?? 1)) * 10) / 10 });
+  const ttk: Record<string, number> = {};
+  for (const enemy of enemies) ttk[enemy] = timeToKill(def.id, enemy);
+  balance.push({ item: def.id, ttk, dps: Math.round(((def.damage ?? 0) / (def.cooldown ?? 1)) * 10) / 10 });
 }
 
 const warnings: string[] = [];
 for (const b of balance) {
-  if (b.winRate.slime < 0.9) warnings.push(`${b.item} is too weak: only ${Math.round(b.winRate.slime * 100)}% wins against a slime`);
-  if (b.winRate.orc > 0.8) warnings.push(`${b.item} is too strong: ${Math.round(b.winRate.orc * 100)}% wins against the boss with a single weapon`);
+  const budget = ITEMS[b.item].kind === 'melee' ? 4 : 6; // ranged and magic keep you at a safe distance
+  if (b.ttk.slime > budget) warnings.push(`${b.item} is too weak: ${b.ttk.slime}s to kill a slime (budget ${budget}s)`);
+  if (b.ttk.orc < 12) warnings.push(`${b.item} is too strong: kills the boss in ${b.ttk.orc}s (budget at least 12s)`);
 }
 
 let reachable = 0, rooms = 0, enemiesTotal = 0, chests = 0;
@@ -84,17 +87,16 @@ const metrics = {
 mkdirSync('metrics-out', { recursive: true });
 writeFileSync('metrics-out/metrics.json', JSON.stringify(metrics, null, 2));
 
-const pct = (n: number) => `${Math.round(n * 100)}%`;
 const md = [
   '# Game metrics report',
   '',
-  `Generated ${metrics.generatedAt}. Every weapon fights ${RUNS} times against every enemy on floor 1 (with two potions).`,
+  `Generated ${metrics.generatedAt}. Action fight: seconds a single weapon needs to kill each enemy on floor 1 if every attack hits (average of ${RUNS} runs).`,
   '',
-  '## Weapon balance (win rate)',
+  '## Weapon balance (seconds to kill)',
   '',
-  `| Weapon | DPS | ${enemies.join(' | ')} | HP left | Seconds |`,
-  `| --- | --- | ${enemies.map(() => '---').join(' | ')} | --- | --- |`,
-  ...balance.map((b) => `| ${b.item} | ${b.dps} | ${enemies.map((e) => pct(b.winRate[e])).join(' | ')} | ${b.avgHpLeft} | ${b.avgSeconds} |`),
+  `| Weapon | DPS | ${enemies.join(' | ')} |`,
+  `| --- | --- | ${enemies.map(() => '---').join(' | ')} |`,
+  ...balance.map((b) => `| ${b.item} | ${b.dps} | ${enemies.map((e) => `${b.ttk[e]}s`).join(' | ')} |`),
   '',
   '## Dungeon generation',
   '',
