@@ -6,7 +6,8 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 
 - Top down dungeon made of rooms shaped like Tetris blocks.
 - A backpack grid where loot has to be arranged. Large items take whole cells, small items (gems, arrows) take a quarter cell.
-- Action combat: the player walks with WASD, aims with the mouse and uses the item in the left hand (left click) and the right hand (right click). Any weapon, a shield (hold to block) or a potion can go into a hand. Quick slots 1 to 3 hold potions. Space is a dodge roll.
+- Action combat: the player walks with WASD and aims with the mouse. A hotbar with five slots (keys 1 to 5 or mouse wheel) holds weapons, shields and potions; only the selected item is in the hand and left click uses it (a shield blocks while the button is held). Space is a dodge roll. E opens the backpack, F interacts with chests, loot, checkpoints and stairs.
+- Held items must sit in the player's hand and look good: no floating weapons.
 - The backpack still matters: gems that touch a weapon give it an element, and armor anywhere in the backpack protects the player.
 - Enemies warn before they attack (red flash and a red circle on the floor) so the player can dodge or block.
 - Beautiful pixel art: animated sprites, torch light, glow, particles, screen shake. It has to look and feel good.

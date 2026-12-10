@@ -4,7 +4,7 @@
 [![publish](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml)
 [![spellcheck](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml)
 
-A pixel art action dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Put any two items into your hands and fight: sword and shield, dagger and bow, or two magic staffs.
+A pixel art action dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Put up to five weapons, shields and potions on your hotbar and switch between them in the fight.
 
 **Play it:** <https://fatjonhani.github.io/dungeon-in-a-backpack/>
 **Latest metrics:** <https://fatjonhani.github.io/dungeon-in-a-backpack/metrics/report.md>
@@ -17,12 +17,13 @@ The game started as the [Tetris game](https://github.com/ViktorHofer/typescript-
 | --- | --- |
 | Move | WASD or arrow keys |
 | Aim | Mouse |
-| Use left hand / right hand | Left click / right click |
-| Block with a shield | Hold right click |
+| Choose the item in your hand | 1 to 5 or mouse wheel |
+| Use it (attack, shoot, cast, drink) | Left click |
+| Block with a shield in your hand | Hold left click |
 | Dodge roll | Space |
-| Drink a potion from a quick slot | 1, 2, 3 |
-| Open chest, pick up loot, rest at checkpoint, take stairs | E |
-| Backpack (drag items onto L, R or 1 to 3 to equip them) | Tab or I |
+| Backpack | E, Tab or I |
+| Put an item on the hotbar | Point at it in the backpack and press 1 to 5, or drag it onto a slot |
+| Open chest, pick up loot, rest at checkpoint, take stairs | F |
 | Map | M |
 | Rotate item while dragging | R or right click |
 

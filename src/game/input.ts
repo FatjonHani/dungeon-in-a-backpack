@@ -2,7 +2,7 @@
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
-  mouse = { x: 0, y: 0, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false };
+  mouse = { x: 0, y: 0, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false, wheel: 0 };
 
   constructor(private canvas: HTMLCanvasElement, private width: number, private height: number) {
     window.addEventListener('keydown', (e) => {
@@ -28,6 +28,7 @@ export class Input {
       this.mouse.released = true;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.mouse.wheel += Math.sign(e.deltaY); }, { passive: false });
   }
 
   private move(e: MouseEvent): void {
@@ -50,5 +51,6 @@ export class Input {
     this.mouse.released = false;
     this.mouse.rightClicked = false;
     this.mouse.rightReleased = false;
+    this.mouse.wheel = 0;
   }
 }

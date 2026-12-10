@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-10 – Day 0c: hotbar and sharp text
+
+- Owner's feedback after playing: two hands felt messy and weapons floated next to the player.
+- Hotbar with five slots instead of two hands: keys 1 to 5 or the mouse wheel choose the item, left click uses it. Potions are drunk by selecting them and clicking.
+- Items are assigned Minecraft style: point at an item in the backpack and press 1 to 5.
+- The held item sits in the hand: swords swing with an eased arc and a light trail, bows point at the target with recoil, staffs are held upright, shields move forward while blocking.
+- E opens the backpack, F interacts.
+- The game is now drawn at the real screen resolution, so all text is sharp.
+
 ## 2026-12-10 – Day 0b: action combat
 
 - Owner's wish: fight yourself instead of watching automatic fights.
