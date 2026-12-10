@@ -1,15 +1,22 @@
 {
-  "name": "typescript-tetris-game",
+  "name": "dungeon-in-a-backpack",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "metrics": "tsx scripts/metrics.ts"
   },
   "devDependencies": {
-    "typescript": "^5.7.2",
-    "vite": "^6.0.5"
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@vitest/coverage-v8": "^3.2.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
   }
 }

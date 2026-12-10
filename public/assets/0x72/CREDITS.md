@@ -1,0 +1,4 @@
+# Credits
+
+Pixel art: "16x16 DungeonTileset II" v1.7 by 0x72 (https://0x72.itch.io/dungeontileset-ii).
+License: CC0, as stated by the author on the asset page.

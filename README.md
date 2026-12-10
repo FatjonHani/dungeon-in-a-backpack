@@ -1,31 +1,58 @@
-# Vector Blocks
+# Dungeon in a Backpack
 
-A polished, browser-playable Tetris game built with TypeScript. Stack pieces, clear lines, and see how long you can keep the board alive.
+[![build](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/build.yml/badge.svg?event=push)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/build.yml?query=event%3Apush)
+[![publish](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml)
+[![spellcheck](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml)
 
-## Run locally
+A pixel art dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Fights run automatically: weapons, armor, potions and gems in your backpack do the work.
 
-```sh
-npm install
-npm run dev
-```
+**Play it:** <https://fatjonhani.github.io/dungeon-in-a-backpack/>
+**Latest metrics:** <https://fatjonhani.github.io/dungeon-in-a-backpack/metrics/report.md>
 
-Vite prints a local URL where you can play. To create and preview a production build:
-
-```sh
-npm run build
-npm run preview
-```
+The game started as the [Tetris game](https://github.com/ViktorHofer/typescript-tetris-game) from the USTP CI/CD course and is rebuilt step by step, mostly by AI agents that work on it every day. See [DEVLOG.md](DEVLOG.md) for what changed and [AGENTS.md](AGENTS.md) for how the agents work.
 
 ## How to play
 
 | Action | Keys |
 | --- | --- |
-| Move | ← / → (or A / D) |
-| Soft drop | ↓ (or S) |
-| Rotate | ↑ / X (or W) |
-| Hard drop | Space |
-| Hold piece | C (or Shift) |
-| Pause / resume | P (or Escape) |
-| Restart after game over | Enter |
+| Move | WASD or arrow keys |
+| Open chest, rest at checkpoint, take stairs | E |
+| Backpack | Tab or I |
+| Map | M |
+| Rotate item while dragging | R or right click |
+| Drink a potion | Right click it in the backpack |
+| Speed up a fight | Hold Space |
 
-On small screens, use the touch controls below the board. The game includes a seven-piece randomizer, a ghost piece, a hold slot, a five-piece preview, level progression, and a locally saved high score.
+- Large items snap to whole backpack cells. Small items like gems and arrows only need a quarter of a cell, so four of them fit into one cell.
+- A gem that touches a weapon gives it an element: ruby burns, sapphire slows, emerald poisons, topaz adds critical hits.
+- Weapons and armor come in iron, silver, gold and diamond.
+- Checkpoints save the game, heal you and have a chest with unlimited storage.
+- Beat the boss to open the stairs and grow your backpack.
+
+## Build and test locally
+
+You need [Node.js](https://nodejs.org/) 22 or newer.
+
+```sh
+git clone https://github.com/FatjonHani/dungeon-in-a-backpack.git
+cd dungeon-in-a-backpack
+npm ci
+npm run dev        # play locally
+npm test           # unit tests
+npm run build      # production build in dist/
+npm run metrics    # balance, dungeon and bundle report in metrics-out/
+```
+
+## Project structure
+
+| Folder | Content |
+| --- | --- |
+| `src/logic` | Game rules without graphics: backpack grid, items, combat, dungeon generation, loot. Fully unit tested. |
+| `src/render` | Sprites, lighting and particles |
+| `src/game` | Game loop, scenes and input |
+| `scripts/metrics.ts` | Measures the game so agents can see if a change made it better |
+| `public/assets/0x72` | Pixel art |
+
+## Credits
+
+Pixel art: [16x16 DungeonTileset II](https://0x72.itch.io/dungeontileset-ii) by 0x72, released under CC0. Font: Press Start 2P by CodeMan38 (SIL Open Font License).

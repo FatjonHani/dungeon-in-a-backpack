@@ -1,0 +1,75 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Upload game
+        uses: actions/upload-artifact@v7
+        with:
+          name: game
+          path: dist/
+          if-no-files-found: error
+
+  test:
+    name: test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run coverage
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            test-results/
+            coverage/
+
+  metrics:
+    name: metrics
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: game
+          path: dist
+      - name: Measure balance, dungeon generation and bundle size
+        run: npm run metrics
+      - name: Show report in the run summary
+        run: cat metrics-out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload metrics
+        uses: actions/upload-artifact@v7
+        with:
+          name: metrics
+          path: metrics-out/
