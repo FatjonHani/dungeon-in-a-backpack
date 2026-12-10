@@ -27,13 +27,12 @@ type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; roo
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
-type Swing = { hand: 'left' | 'right'; t: number; dur: number; angle: number; profile: HandProfile; hit: Set<number> };
+type Swing = { t: number; dur: number; angle: number; profile: HandProfile; hit: Set<number> };
 type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
-type Slot = 'left' | 'right' | 'q0' | 'q1' | 'q2';
 
-const SAVE_KEY = 'dungeon-in-a-backpack-save-v2';
-const SLOTS: Slot[] = ['left', 'right', 'q0', 'q1', 'q2'];
+const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
+const HOTBAR = 5;
 
 export class Game {
   scene: Scene = 'title';
@@ -44,8 +43,11 @@ export class Game {
   dungeon!: Dungeon;
   rng: Rng = createRng(1);
   player = { x: 0, y: 0, hp: BASE_HP, maxHp: BASE_HP, gold: 0, flip: false, moving: false, iframes: 0, kx: 0, ky: 0, dash: 0, dashCd: 0, dx: 1, dy: 0, aim: 0, blocking: false, hurt: 0 };
-  hands: Record<Slot, number | null> = { left: null, right: null, q0: null, q1: null, q2: null };
-  handCd = { left: 0, right: 0 };
+  /** Item uids on the hotbar keys 1 to 5. The selected one is in the player's hand. */
+  hotbar: Array<number | null> = Array(HOTBAR).fill(null);
+  active = 0;
+  useCd = 0;
+  recoil = 0;
   swings: Swing[] = [];
   checkpoint = { x: 0, y: 0 };
   backpack = new Backpack();
@@ -67,6 +69,8 @@ export class Game {
   dragOrigin: { x: number; y: number; rotation: number } | null = null;
   activeDrop: Drop | null = null;
   hasSave = false;
+  /** Screen pixels per game pixel; set by main.ts */
+  pixelScale = 1;
 
   constructor(private ctx: CanvasRenderingContext2D, private input: Input) {
     try { this.hasSave = !!localStorage.getItem(SAVE_KEY); } catch { this.hasSave = false; }
@@ -91,9 +95,10 @@ export class Game {
     this.backpack.place(potionB, 8, 2);
     this.backpack.place(createItem('helmet'), 8, 0);
     this.backpack.place(createItem('ruby'), 0, 4);
-    this.hands = { left: dagger.uid, right: bow.uid, q0: potionA.uid, q1: potionB.uid, q2: null };
+    this.hotbar = [potionA.uid, dagger.uid, bow.uid, potionB.uid, null];
+    this.active = 1;
     this.enterFloor();
-    this.say('Linksklick Dolch  Rechtsklick Bogen');
+    this.say('1-5 wechseln  Klick benutzen');
   }
 
   enterFloor(): void {
@@ -126,7 +131,7 @@ export class Game {
     const data = {
       seed: this.seed, floor: this.floor, gold: this.player.gold, maxHp: this.player.maxHp,
       bag: { w: this.backpack.width, h: this.backpack.height, items: this.backpack.placements.map((p) => ({ ...p.item, x: p.x, y: p.y })) },
-      hands: Object.fromEntries(SLOTS.map((s) => [s, index(this.hands[s])])),
+      hotbar: this.hotbar.map(index), active: this.active,
       stash: this.stash, checkpoint: this.checkpoint,
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); this.hasSave = true; } catch { /* storage may be unavailable */ }
@@ -145,7 +150,8 @@ export class Game {
       this.player.hp = data.maxHp;
       this.backpack = new Backpack(data.bag.w, data.bag.h);
       for (const it of data.bag.items) this.backpack.place(this.revive(it), it.x, it.y);
-      for (const s of SLOTS) { const i = data.hands?.[s] ?? -1; this.hands[s] = i >= 0 ? this.backpack.placements[i]?.item.uid ?? null : null; }
+      this.hotbar = Array.from({ length: HOTBAR }, (_, k) => { const i = data.hotbar?.[k] ?? -1; return i >= 0 ? this.backpack.placements[i]?.item.uid ?? null : null; });
+      this.active = data.active ?? 0;
       this.stash = data.stash.map((it: Item) => this.revive(it));
       this.checkpoint = data.checkpoint;
       this.player.x = data.checkpoint.x;
@@ -167,14 +173,30 @@ export class Game {
     this.toast = { text, life: 2.6 };
   }
 
-  private handItem(slot: Slot): Item | undefined {
-    const uid = this.hands[slot];
-    return uid === null ? undefined : this.backpack.find(uid)?.item;
+  private slotItem(index: number): Item | undefined {
+    const uid = this.hotbar[index];
+    return uid === null || uid === undefined ? undefined : this.backpack.find(uid)?.item;
   }
 
-  /** Forget hand or quick slot items that are no longer in the backpack. */
+  private activeItem(): Item | undefined {
+    return this.slotItem(this.active);
+  }
+
+  /** Forget hotbar items that are no longer in the backpack. */
   private validateHands(): void {
-    for (const s of SLOTS) if (this.hands[s] !== null && !this.backpack.find(this.hands[s]!)) this.hands[s] = null;
+    for (let i = 0; i < HOTBAR; i++) if (this.hotbar[i] !== null && !this.backpack.find(this.hotbar[i]!)) this.hotbar[i] = null;
+  }
+
+  /** Only weapons, shields and potions can be held. */
+  private holdable(item: Item): boolean {
+    const def = defOf(item);
+    return isWeapon(def) || def.id === 'shield' || def.kind === 'potion';
+  }
+
+  private assignHotbar(index: number, item: Item): void {
+    if (!this.holdable(item)) { this.say('Das kann man nicht halten'); return; }
+    for (let i = 0; i < HOTBAR; i++) if (this.hotbar[i] === item.uid) this.hotbar[i] = null;
+    this.hotbar[index] = item.uid;
   }
 
   // ---------------------------------------------------------------- loop
@@ -195,6 +217,7 @@ export class Game {
 
   render(): void {
     const c = this.ctx;
+    c.setTransform(this.pixelScale, 0, 0, this.pixelScale, 0, 0);
     c.imageSmoothingEnabled = false;
     c.fillStyle = '#05040a';
     c.fillRect(0, 0, W, H);
@@ -261,9 +284,12 @@ export class Game {
       if (!len) { p.dx = Math.cos(p.aim); p.dy = Math.sin(p.aim); }
       this.effects.emit(p.x, p.y - 2, 10, { colors: ['#c9cfdd', '#6a7190'], speed: 25, max: 0.4 });
     }
-    // right hand: a shield blocks while the button is held
-    const right = handProfile(this.backpack, this.handItem('right'));
-    p.blocking = right.style === 'block' && this.input.mouse.rightDown && !!this.handItem('right');
+    // hotbar: 1-5 or mouse wheel select the item in the hand
+    for (let i = 0; i < HOTBAR; i++) if (this.input.wasPressed(`${i + 1}`)) this.active = i;
+    if (this.input.mouse.wheel) this.active = (this.active + this.input.mouse.wheel + HOTBAR) % HOTBAR;
+    const held = handProfile(this.backpack, this.activeItem());
+    // a shield blocks while the button is held
+    p.blocking = held.style === 'block' && this.input.mouse.down && !!this.activeItem();
     let speed = p.blocking ? 40 : 75;
     let mx = len ? (dx / len) * speed : 0, my = len ? (dy / len) * speed : 0;
     if (p.dash > 0) { p.dash -= dt; speed = 230; mx = p.dx * speed; my = p.dy * speed; if (Math.random() < 0.6) this.effects.emit(p.x, p.y - 2, 1, { colors: ['#a9b0c8', '#4c4568'], speed: 5, max: 0.3 }); }
@@ -273,12 +299,9 @@ export class Game {
     p.iframes = Math.max(0, p.iframes - dt);
     p.hurt = Math.max(0, p.hurt - dt);
 
-    // hands
-    this.handCd.left = Math.max(0, this.handCd.left - dt);
-    this.handCd.right = Math.max(0, this.handCd.right - dt);
-    if (this.input.mouse.down) this.useHand('left');
-    if (this.input.mouse.rightDown && right.style !== 'block') this.useHand('right');
-    for (const [i, key] of ['1', '2', '3'].entries()) if (this.input.wasPressed(key)) this.useQuick(i);
+    this.useCd = Math.max(0, this.useCd - dt);
+    this.recoil = Math.max(0, this.recoil - dt);
+    if (this.input.mouse.down && held.style !== 'block') this.useActive(held.style === 'drink' ? this.input.mouse.clicked : true);
     this.updateSwings(dt);
     this.updateShots(dt);
 
@@ -290,8 +313,8 @@ export class Game {
 
     for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
 
-    if (this.input.wasPressed('e', 'enter')) this.interact();
-    if (this.input.wasPressed('tab', 'i')) this.openInventory('bag');
+    if (this.input.wasPressed('f', 'enter')) this.interact();
+    if (this.input.wasPressed('e', 'tab', 'i')) this.openInventory('bag');
     if (this.input.wasPressed('m')) this.scene = 'map';
   }
 
@@ -303,29 +326,24 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- player actions
-  private useHand(hand: 'left' | 'right'): void {
-    if (this.handCd[hand] > 0) return;
-    const item = this.handItem(hand);
+  private useActive(allowed: boolean): void {
+    if (this.useCd > 0 || !allowed) return;
+    const item = this.activeItem();
     const profile = handProfile(this.backpack, item);
     const p = this.player;
     if (profile.style === 'none' || profile.style === 'block') return;
-    if (profile.style === 'drink') { if (item) this.drink(item); this.handCd[hand] = profile.cooldown; return; }
-    this.handCd[hand] = profile.cooldown;
+    if (profile.style === 'drink') { if (item) this.drink(item); this.useCd = profile.cooldown; return; }
+    this.useCd = profile.cooldown;
     if (profile.style === 'swing' || profile.style === 'thrust') {
-      this.swings.push({ hand, t: 0, dur: profile.style === 'thrust' ? 0.16 : 0.2, angle: p.aim, profile, hit: new Set() });
+      this.swings.push({ t: 0, dur: profile.style === 'thrust' ? 0.16 : Math.min(0.28, 0.14 + profile.cooldown * 0.12), angle: p.aim, profile, hit: new Set() });
       return;
     }
-    if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.handCd[hand] = 0.6; return; }
+    if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.useCd = 0.6; return; }
     const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : profile.elements.includes('ice') ? 'ice' : profile.elements.includes('fire') ? 'fire' : 'magic';
-    const ox = p.x + Math.cos(p.aim) * 8, oy = p.y - 10 + Math.sin(p.aim) * 8;
+    const ox = p.x + Math.cos(p.aim) * 10, oy = p.y - 10 + Math.sin(p.aim) * 10;
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
+    this.recoil = 0.12;
     this.effects.emit(ox, oy, 4, { colors: kind === 'ice' ? ['#ffffff', '#7ff3ff'] : kind === 'arrow' ? ['#ffffff', '#c9cfdd'] : ['#fff2a8', '#ff8a3d'], speed: 20, max: 0.3 });
-  }
-
-  private useQuick(index: number): void {
-    const item = this.handItem(`q${index}` as Slot);
-    if (!item) return;
-    if (defOf(item).kind === 'potion') this.drink(item);
   }
 
   private drink(item: Item): void {
@@ -658,8 +676,8 @@ export class Game {
     if (this.scene === 'explore') {
       const drop = this.nearestDrop();
       const pr = this.nearestProp();
-      if (drop) this.text('E  Beute', drop.x - cam.x, drop.y - 18 - cam.y, '#ffffff', 'center');
-      else if (pr) this.text(pr.kind === 'checkpoint' ? 'E  Rasten' : pr.kind === 'stairs' ? 'E  Hinab' : pr.opened ? '' : 'E  Öffnen', pr.x - cam.x, pr.y - 22 - cam.y, '#ffffff', 'center');
+      if (drop) this.text('F  Beute', drop.x - cam.x, drop.y - 18 - cam.y, '#ffffff', 'center');
+      else if (pr) this.text(pr.kind === 'checkpoint' ? 'F  Rasten' : pr.kind === 'stairs' ? 'F  Hinab' : pr.opened ? '' : 'F  Öffnen', pr.x - cam.x, pr.y - 22 - cam.y, '#ffffff', 'center');
       this.drawCrosshair();
     }
     this.renderHud();
@@ -677,44 +695,80 @@ export class Game {
     if (!behind) this.drawHands(x, y);
   }
 
-  /** Draws the items in both hands, pointing at the mouse. Swings rotate through their arc. */
+  /** Draws the selected hotbar item in the player's hand. */
   private drawHands(x: number, y: number): void {
     const c = this.ctx;
     const p = this.player;
-    for (const hand of ['right', 'left'] as const) {
-      const item = this.handItem(hand);
-      if (!item) continue;
-      const def = defOf(item);
-      const swing = this.swings.find((s) => s.hand === hand);
-      let angle = p.aim;
-      let reach = 6;
-      if (swing) {
-        const k = Math.min(1, swing.t / swing.dur);
-        if (swing.profile.style === 'thrust') reach = 6 + Math.sin(k * Math.PI) * 12;
-        else angle = swing.angle + ((k - 0.5) * swing.profile.arc * Math.PI) / 180 * (p.flip ? -1 : 1);
-      }
-      const side = hand === 'left' ? 1 : -1;
-      const hx = x + Math.cos(angle) * reach + Math.cos(p.aim + Math.PI / 2) * side * 3;
-      const hy = y - 9 + Math.sin(angle) * reach + Math.sin(p.aim + Math.PI / 2) * side * 2;
-      if (def.id === 'shield') {
-        drawSpriteTinted(c, art('shield'), hx + Math.cos(p.aim) * (p.blocking ? 4 : 0), hy + 5, TIERS[item.tier].color, item.tier === 'iron' ? 0 : 0.4, 0, false, 1);
-        continue;
-      }
-      const name = art(def.sprite);
-      const size = spriteSize(name);
-      c.save();
-      c.translate(Math.round(hx), Math.round(hy));
-      c.rotate(angle + Math.PI / 2);
-      drawSpriteTinted(c, name, 0, -size.h / 2 + 4, TIERS[item.tier].color, item.tier === 'iron' ? 0 : 0.4, 0, false, 1);
+    const item = this.activeItem();
+    if (!item) return;
+    const def = defOf(item);
+    const tint = item.tier === 'iron' ? 0 : 0.4;
+    const color = TIERS[item.tier].color;
+    const name = art(def.sprite);
+    const size = spriteSize(name);
+    const px = x, py = y - 8;
+    if (def.id === 'shield') {
+      const d = p.blocking ? 7 : 3;
+      drawSpriteTinted(c, name, px + Math.cos(p.aim) * d, py + 6 + Math.sin(p.aim) * d * 0.6, color, tint);
+      return;
+    }
+    if (def.kind === 'potion') {
+      drawSprite(c, name, px + Math.cos(p.aim) * 6, py + 5 + Math.sin(p.aim) * 3, 0, false, 0.75);
+      return;
+    }
+    c.save();
+    if (def.kind === 'ranged') {
+      // the bow faces the target, string towards the player, with a little recoil after a shot
+      const d = 7 - this.recoil * 30;
+      c.translate(Math.round(px + Math.cos(p.aim) * d), Math.round(py + Math.sin(p.aim) * d));
+      c.rotate(p.aim);
+      drawSpriteTinted(c, name, 0, size.h / 2, color, tint);
       c.restore();
-      if (swing && swing.profile.style === 'swing') {
-        const k = swing.t / swing.dur;
-        c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - k)})`;
-        c.lineWidth = 2;
-        const a0 = swing.angle - (swing.profile.arc * Math.PI) / 360, a1 = swing.angle + (swing.profile.arc * Math.PI) / 360;
-        c.beginPath(); c.arc(Math.round(x), Math.round(y - 9), swing.profile.reach, a0, a0 + (a1 - a0) * Math.min(1, k * 1.4)); c.stroke();
-        c.lineWidth = 1;
+      return;
+    }
+    if (def.kind === 'magic') {
+      // staffs are held upright, tilted a bit towards the target
+      const tilt = Math.cos(p.aim) * 0.2 - this.recoil * 2 * Math.sign(Math.cos(p.aim));
+      c.translate(Math.round(px + Math.cos(p.aim) * 6), Math.round(py + 6));
+      c.rotate(tilt);
+      drawSpriteTinted(c, name, 0, 0, color, tint);
+      c.restore();
+      return;
+    }
+    // melee: handle in the hand, blade pointing outwards; swings sweep through the arc
+    const swing = this.swings[0];
+    let angle = p.aim - (Math.cos(p.aim) >= 0 ? 0.9 : -0.9);
+    let reach = 3;
+    if (swing) {
+      const k = Math.min(1, swing.t / swing.dur);
+      const eased = 1 - Math.pow(1 - k, 3);
+      const half = (swing.profile.arc * Math.PI) / 360;
+      const dir = Math.cos(swing.angle) >= 0 ? 1 : -1;
+      if (swing.profile.style === 'thrust') { angle = swing.angle; reach = 3 + Math.sin(k * Math.PI) * 14; }
+      else angle = swing.angle - half * dir + 2 * half * dir * eased;
+    }
+    c.translate(Math.round(px + Math.cos(angle) * reach), Math.round(py + Math.sin(angle) * reach));
+    c.rotate(angle + Math.PI / 2);
+    drawSpriteTinted(c, name, 0, 3, color, tint);
+    c.restore();
+    if (swing && swing.profile.style === 'swing') {
+      const k = Math.min(1, swing.t / swing.dur);
+      const eased = 1 - Math.pow(1 - k, 3);
+      const half = (swing.profile.arc * Math.PI) / 360;
+      const dir = Math.cos(swing.angle) >= 0 ? 1 : -1;
+      const from = swing.angle - half * dir;
+      const to = from + 2 * half * dir * eased;
+      const r = swing.profile.reach;
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        c.strokeStyle = `rgba(255,255,255,${(0.55 - i * 0.15) * (1 - k)})`;
+        c.lineWidth = 3 - i;
+        c.beginPath();
+        c.arc(px, py, r - i * 3, Math.min(from, to), Math.max(from, to));
+        c.stroke();
       }
+      c.globalCompositeOperation = 'source-over';
+      c.lineWidth = 1;
     }
   }
 
@@ -810,22 +864,23 @@ export class Game {
       if (this.bossIntro > 0) this.text(boss.def.name.toUpperCase(), W / 2, H / 2 - 30, `rgba(255,209,102,${Math.min(1, this.bossIntro)})`, 'center', 16);
     }
     if (this.scene !== 'explore') return;
-    const labels: Record<Slot, string> = { left: 'L', right: 'R', q0: '1', q1: '2', q2: '3' };
-    const bx = W / 2 - 62;
-    SLOTS.forEach((slot, i) => {
-      const x = bx + i * 22 + (i >= 2 ? 8 : 0), y = H - 24;
-      c.fillStyle = 'rgba(20,16,32,0.9)'; c.fillRect(x, y, 20, 20);
-      c.strokeStyle = i < 2 ? '#ffd166' : '#6a7190'; c.strokeRect(x + 0.5, y + 0.5, 19, 19);
-      const item = this.handItem(slot);
+    const bx = W / 2 - (HOTBAR * 22) / 2;
+    for (let i = 0; i < HOTBAR; i++) {
+      const x = bx + i * 22, y = H - 24;
+      const selected = i === this.active;
+      c.fillStyle = selected ? 'rgba(60,48,20,0.95)' : 'rgba(20,16,32,0.9)'; c.fillRect(x, y, 20, 20);
+      c.strokeStyle = selected ? '#ffd166' : '#6a7190'; c.strokeRect(x + 0.5, y + 0.5, 19, 19);
+      if (selected) { c.strokeStyle = 'rgba(255,209,102,0.4)'; c.strokeRect(x - 0.5, y - 0.5, 21, 21); }
+      const item = this.slotItem(i);
       if (item) this.drawIcon(item, x + 2, y + 2, 16, 16, 0);
-      const cd = slot === 'left' || slot === 'right' ? this.handCd[slot] : 0;
-      if (cd > 0) { c.fillStyle = 'rgba(0,0,0,0.55)'; const prof = handProfile(this.backpack, item); c.fillRect(x + 1, y + 1, 18, Math.round(18 * Math.min(1, cd / Math.max(0.01, prof.cooldown)))); }
-      this.text(labels[slot], x + 2, y + 7, '#ffffff', 'left', 6);
-    });
-    const arrows = arrowCount(this.backpack);
-    if ([this.handItem('left'), this.handItem('right')].some((it) => it && defOf(it).kind === 'ranged')) this.text(`${arrows} Pfeile`, bx + 5 * 22 + 14, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6);
+      if (selected && this.useCd > 0) { c.fillStyle = 'rgba(0,0,0,0.55)'; const prof = handProfile(this.backpack, item); c.fillRect(x + 1, y + 1, 18, Math.round(18 * Math.min(1, this.useCd / Math.max(0.01, prof.cooldown)))); }
+      this.text(`${i + 1}`, x + 2, y + 7, selected ? '#ffd166' : '#ffffff', 'left', 6);
+    }
+    const held = this.activeItem();
+    if (held) this.text(itemLabel(held), W / 2, H - 28, hasTier(defOf(held)) ? TIERS[held.tier].color : '#ffffff', 'center', 6);
+    if (held && defOf(held).kind === 'ranged') { const arrows = arrowCount(this.backpack); this.text(`${arrows} Pfeile`, bx + HOTBAR * 22 + 6, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6); }
     if (p.dashCd > 0) { c.fillStyle = '#4c4568'; c.fillRect(bx - 18, H - 8, 12, 3); c.fillStyle = '#7ff3ff'; c.fillRect(bx - 18, H - 8, Math.round(12 * (1 - p.dashCd / 0.75)), 3); }
-    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  Maus zielen  Klick angreifen  Leertaste ausweichen', W / 2, H - 34, 'rgba(201,207,221,0.55)', 'center', 5);
+    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
   }
 
   private renderToast(): void {
@@ -852,9 +907,8 @@ export class Game {
     return { x: 24, y: 44, cell: this.backpack.width > 7 ? 14 : 16 };
   }
 
-  private slotRect(slot: Slot): { x: number; y: number; s: number } {
-    const i = SLOTS.indexOf(slot);
-    return { x: 234 + i * 26 + (i >= 2 ? 8 : 0), y: 46, s: 22 };
+  private slotRect(index: number): { x: number; y: number; s: number } {
+    return { x: 234 + index * 27, y: 50, s: 22 };
   }
 
   private listSlot(i: number): { x: number; y: number; s: number } {
@@ -862,9 +916,9 @@ export class Game {
     return { x: 236 + (i % 5) * (s + 4), y: 98 + Math.floor(i / 5) * (s + 4), s };
   }
 
-  private slotAt(x: number, y: number): Slot | null {
-    for (const slot of SLOTS) { const r = this.slotRect(slot); if (x >= r.x && x < r.x + r.s && y >= r.y && y < r.y + r.s) return slot; }
-    return null;
+  private slotAt(x: number, y: number): number {
+    for (let i = 0; i < HOTBAR; i++) { const r = this.slotRect(i); if (x >= r.x && x < r.x + r.s && y >= r.y && y < r.y + r.s) return i; }
+    return -1;
   }
 
   private updateInventory(): void {
@@ -881,7 +935,7 @@ export class Game {
     if (m.clicked) {
       if (m.x > W - 70 && m.y < 22) { this.closeInventory(); return; }
       const slot = this.slotAt(m.x, m.y);
-      if (slot) { this.hands[slot] = null; return; }
+      if (slot >= 0) { this.hotbar[slot] = null; return; }
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
       const placed = fx >= 0 && fy >= 0 ? bag.itemAt(fx, fy) : undefined;
       if (placed) {
@@ -902,7 +956,13 @@ export class Game {
       const placed = bag.itemAt(fx, fy);
       if (placed && defOf(placed.item).kind === 'potion') this.drink(placed.item);
     }
-    if (this.input.wasPressed('tab', 'escape', 'i')) this.closeInventory();
+    for (let i = 0; i < HOTBAR; i++) {
+      if (!this.input.wasPressed(`${i + 1}`)) continue;
+      const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
+      const hovered = bag.itemAt(fx, fy)?.item;
+      if (hovered) this.assignHotbar(i, hovered);
+    }
+    if (this.input.wasPressed('tab', 'escape', 'i', 'e')) this.closeInventory();
     if (this.input.wasPressed('enter') && this.invMode === 'loot') {
       for (const item of [...this.list]) if (bag.autoPlace(item)) this.list.splice(this.list.indexOf(item), 1);
     }
@@ -918,18 +978,14 @@ export class Game {
       if (drag.from === 'bag' && this.dragOrigin) { item.rotation = this.dragOrigin.rotation; bag.place(item, this.dragOrigin.x, this.dragOrigin.y); }
       else this.list.push(item);
     };
-    if (slot) {
+    if (slot >= 0) {
       putBack();
-      const def = defOf(item);
-      const quick = slot.startsWith('q');
-      if (quick && def.kind !== 'potion') this.say('Schnellplätze nur für Tränke');
-      else if (!quick && !(isWeapon(def) || def.id === 'shield' || def.kind === 'potion')) this.say('Das kann man nicht halten');
+      if (!this.holdable(item)) this.say('Das kann man nicht halten');
       else if (!bag.find(item.uid) && !bag.autoPlace(item)) this.say('Erst in den Rucksack packen');
       else {
         const inList = this.list.indexOf(item);
         if (inList >= 0) this.list.splice(inList, 1);
-        for (const s of SLOTS) if (this.hands[s] === item.uid) this.hands[s] = null;
-        this.hands[slot] = item.uid;
+        this.assignHotbar(slot, item);
       }
     } else {
       const target = this.dropTarget();
@@ -1015,20 +1071,19 @@ export class Game {
       for (const [x, y] of Backpack.footprint(p.item, p.x, p.y)) c.strokeRect(o.x + x * fine + 0.5, o.y + y * fine + 0.5, fine - 1, fine - 1);
       c.globalAlpha = 1;
     }
-    for (const slot of SLOTS) {
-      const pl = this.hands[slot] === null ? undefined : bag.find(this.hands[slot]!);
+    for (let i = 0; i < HOTBAR; i++) {
+      const pl = this.hotbar[i] === null ? undefined : bag.find(this.hotbar[i]!);
       if (!pl) continue;
-      this.text(slot === 'left' ? 'L' : slot === 'right' ? 'R' : `${+slot[1] + 1}`, o.x + pl.x * fine + 1, o.y + pl.y * fine + 6, slot.startsWith('q') ? '#a0ffb0' : '#ffd166', 'left', 5);
+      this.text(`${i + 1}`, o.x + pl.x * fine + 1, o.y + pl.y * fine + 6, '#ffd166', 'left', 5);
     }
-    this.text('Hände', 234, 42, '#ffd166', 'left', 6);
-    this.text('Schnellplätze', 294, 42, '#a9b0c8', 'left', 6);
-    for (const slot of SLOTS) {
-      const r = this.slotRect(slot);
-      c.fillStyle = '#2a2537'; c.fillRect(r.x, r.y, r.s, r.s);
-      c.strokeStyle = slot.startsWith('q') ? '#6a7190' : '#ffd166'; c.strokeRect(r.x + 0.5, r.y + 0.5, r.s - 1, r.s - 1);
-      const item = this.handItem(slot);
+    this.text('Schnellleiste', 234, 44, '#ffd166', 'left', 6);
+    for (let i = 0; i < HOTBAR; i++) {
+      const r = this.slotRect(i);
+      c.fillStyle = i === this.active ? '#3c3014' : '#2a2537'; c.fillRect(r.x, r.y, r.s, r.s);
+      c.strokeStyle = i === this.active ? '#ffd166' : '#6a7190'; c.strokeRect(r.x + 0.5, r.y + 0.5, r.s - 1, r.s - 1);
+      const item = this.slotItem(i);
       if (item) this.drawIcon(item, r.x + 2, r.y + 2, r.s - 4, r.s - 4, 0);
-      this.text(slot === 'left' ? 'L' : slot === 'right' ? 'R' : `${+slot[1] + 1}`, r.x + 2, r.y + 7, '#ffffff', 'left', 5);
+      this.text(`${i + 1}`, r.x + 2, r.y + 7, '#ffffff', 'left', 5);
     }
     const listName = this.invMode === 'loot' ? 'Gefunden' : this.invMode === 'stash' ? 'Lager (unbegrenzt)' : 'Ablegen';
     c.fillStyle = 'rgba(20,16,32,0.9)'; c.fillRect(228, 84, W - 236, H - 118);
@@ -1041,9 +1096,9 @@ export class Game {
       this.drawIcon(item, s.x + 2, s.y + 2, s.s - 4, s.s - 4, 0);
       if (item.count > 1) this.text(`${item.count}`, s.x + s.s - 2, s.y + s.s - 2, '#ffffff', 'right', 6);
     });
-    const left = handProfile(bag, this.handItem('left'));
-    this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  Linke Hand ${left.damage} Schaden  Rüstung ${armorValue(bag)}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
-    this.text('Ziehen: verschieben  auf L/R/1-3 ziehen: ausrüsten  R: drehen', 8, H - 6, 'rgba(201,207,221,0.6)', 'left', 6);
+    const held = handProfile(bag, this.activeItem());
+    this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  In der Hand ${held.damage} Schaden  Rüstung ${armorValue(bag)}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
+    this.text('Ziehen: verschieben  Maus auf Item + 1-5: Leiste  R: drehen', 8, H - 6, 'rgba(201,207,221,0.7)', 'left', 6);
     c.fillStyle = '#5a3a26'; c.fillRect(W - 66, 6, 60, 14);
     this.text('Fertig', W - 36, 16, '#ffffff', 'center', 6);
     const m = this.input.mouse;
@@ -1055,7 +1110,7 @@ export class Game {
         for (const [x, y] of Backpack.footprint(this.drag.item, target.x, target.y)) c.fillRect(o.x + x * fine, o.y + y * fine, fine, fine);
       }
       const slot = this.slotAt(m.x, m.y);
-      if (slot) { const r = this.slotRect(slot); c.strokeStyle = '#ffffff'; c.strokeRect(r.x - 0.5, r.y - 0.5, r.s + 1, r.s + 1); }
+      if (slot >= 0) { const r = this.slotRect(slot); c.strokeStyle = '#ffffff'; c.strokeRect(r.x - 0.5, r.y - 0.5, r.s + 1, r.s + 1); }
       const def = defOf(this.drag.item);
       const matrix = def.size === 'small' ? [[1]] : rotateTimes(SHAPES[def.shape], this.drag.rotation);
       const scale = def.size === 'small' ? fine : o.cell;
@@ -1063,7 +1118,7 @@ export class Game {
     } else {
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
       const slotHover = this.slotAt(m.x, m.y);
-      const hovered = bag.itemAt(fx, fy)?.item ?? this.list[this.listIndexAt(m.x, m.y)] ?? (slotHover ? this.handItem(slotHover) : undefined);
+      const hovered = bag.itemAt(fx, fy)?.item ?? this.list[this.listIndexAt(m.x, m.y)] ?? (slotHover >= 0 ? this.slotItem(slotHover) : undefined);
       if (hovered) this.tooltip(hovered, m.x, m.y);
     }
   }
@@ -1120,7 +1175,7 @@ export class Game {
     if (def.damage) lines.push([`Schaden ${profile.damage}  alle ${profile.cooldown}s`, '#ffb3a0']);
     if (profile.style === 'swing' || profile.style === 'thrust') lines.push([`Reichweite ${profile.reach}  Rückstoß ${profile.knockback}`, '#c9cfdd']);
     if (def.defense) lines.push([`Rüstung +${Math.round(def.defense * TIERS[item.tier].multiplier)}`, '#a0c8ff']);
-    if (def.id === 'shield') lines.push(['In der Hand: Rechtsklick halten = blocken', '#a0c8ff']);
+    if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
     lines.push([def.description, '#a9b0c8']);
     c.font = '6px "Press Start 2P", monospace';

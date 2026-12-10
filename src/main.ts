@@ -4,16 +4,26 @@ import { Game, H, W } from './game/game';
 import { Input } from './game/input';
 import { loadAtlas } from './render/sprites';
 import { resetArtCache } from './game/art';
+import { createItem } from './logic/items';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 if (!canvas) throw new Error('Canvas missing');
 const ctx = canvas.getContext('2d');
 if (!ctx) throw new Error('Canvas 2D is not supported');
 
+let game: Game | null = null;
+let pixelScale = 1;
+
+/** The canvas uses the real screen resolution so text and sprites stay sharp. */
 function fit(): void {
   const scale = Math.max(1, Math.floor(Math.min(window.innerWidth / W, window.innerHeight / H)));
+  const dpr = window.devicePixelRatio || 1;
+  pixelScale = scale * dpr;
+  canvas!.width = Math.round(W * pixelScale);
+  canvas!.height = Math.round(H * pixelScale);
   canvas!.style.width = `${W * scale}px`;
   canvas!.style.height = `${H * scale}px`;
+  if (game) game.pixelScale = pixelScale;
 }
 window.addEventListener('resize', fit);
 fit();
@@ -25,14 +35,16 @@ await Promise.all([
 ]);
 resetArtCache();
 
-const game = new Game(ctx, new Input(canvas, W, H));
+game = new Game(ctx, new Input(canvas, W, H));
+game.pixelScale = pixelScale;
 (window as unknown as { __game: Game }).__game = game;
+(window as unknown as { __items: unknown }).__items = { createItem };
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  game.update(dt);
-  game.render();
+  game!.update(dt);
+  game!.render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
