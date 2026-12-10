@@ -1,0 +1,121 @@
+import { Backpack } from './backpack';
+import { defOf, TIERS, type Element, type Item } from './items';
+import type { Rng } from './rng';
+
+/** How an item behaves when you use it from your hand. */
+export type Style = 'swing' | 'thrust' | 'shoot' | 'cast' | 'block' | 'drink' | 'none';
+
+export type HandProfile = {
+  style: Style;
+  damage: number;
+  /** seconds between two uses */
+  cooldown: number;
+  /** melee reach in pixels */
+  reach: number;
+  /** melee arc in degrees */
+  arc: number;
+  knockback: number;
+  projectileSpeed: number;
+  elements: Element[];
+  critChance: number;
+};
+
+const FISTS: HandProfile = { style: 'swing', damage: 2, cooldown: 0.45, reach: 14, arc: 90, knockback: 40, projectileSpeed: 0, elements: [], critChance: 0.05 };
+
+const MELEE: Record<string, Partial<HandProfile>> = {
+  dagger: { style: 'swing', reach: 16, arc: 100, cooldown: 0.32, knockback: 40 },
+  sword: { style: 'swing', reach: 22, arc: 120, cooldown: 0.5, knockback: 70 },
+  axe: { style: 'swing', reach: 22, arc: 140, cooldown: 0.75, knockback: 110 },
+  hammer: { style: 'swing', reach: 24, arc: 160, cooldown: 1.05, knockback: 170 },
+  spear: { style: 'thrust', reach: 34, arc: 36, cooldown: 0.6, knockback: 90 },
+};
+
+/** Turns an item in a hand into numbers for the action fight. Gems touching the item add elements. */
+export function handProfile(backpack: Backpack, item: Item | undefined): HandProfile {
+  if (!item) return { ...FISTS };
+  const def = defOf(item);
+  const multiplier = TIERS[item.tier].multiplier;
+  const elements = backpack.find(item.uid) ? backpack.elementsFor(item.uid) : [];
+  if (def.element) elements.push(def.element);
+  const critChance = 0.05 + 0.12 * elements.filter((e) => e === 'crit').length;
+  const damage = Math.round((def.damage ?? 0) * multiplier);
+  if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], damage, elements, critChance };
+  if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, cooldown: def.cooldown ?? 0.6, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, elements, critChance };
+  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: def.cooldown ?? 0.9, reach: 0, arc: 0, knockback: 30, projectileSpeed: 150, elements, critChance };
+  if (def.kind === 'armor' && def.id === 'shield') return { ...FISTS, style: 'block', damage: 0, cooldown: 0, reach: 0, arc: 140, knockback: 0, elements: [], critChance: 0 };
+  if (def.kind === 'potion') return { ...FISTS, style: 'drink', damage: 0, cooldown: 0.5, reach: 0, arc: 0, knockback: 0, elements: [], critChance: 0 };
+  return { ...FISTS, style: 'none', damage: 0 };
+}
+
+/** Armor from everything in the backpack (worn passively). */
+export function armorValue(backpack: Backpack): number {
+  let armor = 0;
+  for (const { item } of backpack.placements) {
+    const def = defOf(item);
+    if (def.kind === 'armor') armor += Math.round((def.defense ?? 0) * TIERS[item.tier].multiplier);
+  }
+  return armor;
+}
+
+export function arrowCount(backpack: Backpack): number {
+  return backpack.items().filter((i) => i.defId === 'arrows').reduce((sum, i) => sum + i.count, 0);
+}
+
+/** Removes one arrow from the backpack. Returns false when there is none. */
+export function takeArrow(backpack: Backpack): boolean {
+  const stack = backpack.items().filter((i) => i.defId === 'arrows').sort((a, b) => a.count - b.count)[0];
+  if (!stack) return false;
+  stack.count--;
+  if (stack.count <= 0) backpack.remove(stack.uid);
+  return true;
+}
+
+/** Smallest angle between two directions in degrees (0..180). */
+export function angleDiff(a: number, b: number): number {
+  const d = Math.abs(((a - b) * 180) / Math.PI) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/** Does a melee attack from (x, y) aimed at angle hit a round target? */
+export function meleeHits(x: number, y: number, aim: number, profile: HandProfile, tx: number, ty: number, radius: number): boolean {
+  const dist = Math.hypot(tx - x, ty - y);
+  if (dist > profile.reach + radius) return false;
+  if (dist < radius) return true;
+  return angleDiff(Math.atan2(ty - y, tx - x), aim) <= profile.arc / 2;
+}
+
+export type Hit = { damage: number; crit: boolean };
+
+/** Final damage of one hit. Magic ignores armor, armor never blocks more than 60%. */
+export function rollHit(profile: HandProfile, armor: number, rng: Rng): Hit {
+  const crit = rng.chance(profile.critChance);
+  const raw = profile.damage * (crit ? 2 : 1);
+  // armor removes flat damage, but every hit keeps at least 40% of its strength
+  const damage = profile.style === 'cast' ? raw : Math.max(Math.ceil(raw * 0.4), raw - armor);
+  return { damage, crit };
+}
+
+/** Damage the player takes. A raised shield facing the attacker blocks most of it. */
+export function damageToPlayer(raw: number, armor: number, blocking: boolean, aim: number, attackAngle: number): { damage: number; blocked: boolean } {
+  const blocked = blocking && angleDiff(aim, attackAngle) <= 70;
+  const afterArmor = Math.max(1, raw - armor);
+  return { damage: blocked ? Math.max(0, Math.round(afterArmor * 0.2)) : afterArmor, blocked };
+}
+
+export type Status = { burn: number; poison: number; slow: number };
+
+/** Applies elements of a hit to an enemy's status. */
+export function applyElements(status: Status, elements: Element[]): Status {
+  const next = { ...status };
+  for (const element of elements) {
+    if (element === 'fire') next.burn = 3;
+    if (element === 'ice') next.slow = 2;
+    if (element === 'poison') next.poison = Math.min(5, next.poison + 1);
+  }
+  return next;
+}
+
+/** Damage per second from burning and poison. */
+export function statusDps(status: Status): number {
+  return (status.burn > 0 ? 2 : 0) + status.poison;
+}

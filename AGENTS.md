@@ -6,7 +6,9 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 
 - Top down dungeon made of rooms shaped like Tetris blocks.
 - A backpack grid where loot has to be arranged. Large items take whole cells, small items (gems, arrows) take a quarter cell.
-- Automatic fights decided by what is in the backpack.
+- Action combat: the player walks with WASD, aims with the mouse and uses the item in the left hand (left click) and the right hand (right click). Any weapon, a shield (hold to block) or a potion can go into a hand. Quick slots 1 to 3 hold potions. Space is a dodge roll.
+- The backpack still matters: gems that touch a weapon give it an element, and armor anywhere in the backpack protects the player.
+- Enemies warn before they attack (red flash and a red circle on the floor) so the player can dodge or block.
 - Beautiful pixel art: animated sprites, torch light, glow, particles, screen shake. It has to look and feel good.
 - Ideas from the owner: map, checkpoints with storage chests, backpack and armor and weapon upgrades, melee, ranged and magic weapons in iron, silver, gold and diamond, slimes, skeletons and other undead, orcs as bosses.
 
@@ -38,10 +40,11 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 | --- | --- |
 | `src/logic/backpack.ts` | Backpack grid with quarter cells, placing, rotating, stacking, gem effects |
 | `src/logic/items.ts` | Item definitions and material tiers |
-| `src/logic/combat.ts` | Enemy definitions and the automatic fight simulation |
+| `src/logic/combat.ts` | Enemy definitions (stats, speed, reach, warning time) and scaling per floor |
+| `src/logic/weapons.ts` | Hand profiles (swing, thrust, shoot, cast, block, drink), hit tests, damage, blocking, elements |
 | `src/logic/dungeon.ts` | Floor generation from block shaped rooms |
 | `src/logic/loot.ts` | What chests, enemies and bosses drop |
-| `src/game/game.ts` | Scenes: title, explore, combat, backpack, map, death |
+| `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
 | `src/render/effects.ts` | Lighting, particles, floating numbers, screen shake |
 | `src/render/sprites.ts` | Sprite atlas and handmade fallback sprites |
-| `scripts/metrics.ts` | Balance, dungeon and bundle measurements |
+| `scripts/metrics.ts` | Seconds to kill every enemy with every weapon, dungeon and bundle measurements |

@@ -1,6 +1,26 @@
 {
   "version": "0.2",
   "language": "en",
-  "ignorePaths": ["node_modules/**", "dist/**", "coverage/**", "package-lock.json", "public/**", "metrics-out/**"],
-  "words": ["codeowners", "dependabot", "devlog", "tetris", "tileset", "ustp", "vite", "vitest", "vscode", "wasd", "wichtig"]
+  "ignorePaths": [
+    "node_modules/**",
+    "dist/**",
+    "coverage/**",
+    "package-lock.json",
+    "public/**",
+    "metrics-out/**"
+  ],
+  "words": [
+    "codeowners",
+    "dependabot",
+    "devlog",
+    "knockback",
+    "tetris",
+    "tileset",
+    "ustp",
+    "vite",
+    "vitest",
+    "vscode",
+    "wasd",
+    "wichtig"
+  ]
 }

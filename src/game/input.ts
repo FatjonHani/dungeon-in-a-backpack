@@ -2,7 +2,7 @@
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
-  mouse = { x: 0, y: 0, down: false, clicked: false, released: false, rightClicked: false };
+  mouse = { x: 0, y: 0, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false };
 
   constructor(private canvas: HTMLCanvasElement, private width: number, private height: number) {
     window.addEventListener('keydown', (e) => {
@@ -12,15 +12,17 @@ export class Input {
       this.down.add(key);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => { this.down.clear(); this.mouse.down = false; this.mouse.rightDown = false; });
     canvas.addEventListener('mousemove', (e) => this.move(e));
     canvas.addEventListener('mousedown', (e) => {
       this.move(e);
-      if (e.button === 2) { this.mouse.rightClicked = true; return; }
+      if (e.button === 2) { this.mouse.rightClicked = true; this.mouse.rightDown = true; return; }
+      if (e.button !== 0) return;
       this.mouse.down = true;
       this.mouse.clicked = true;
     });
     window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) { this.mouse.rightDown = false; this.mouse.rightReleased = true; return; }
       if (e.button !== 0) return;
       this.mouse.down = false;
       this.mouse.released = true;
@@ -47,5 +49,6 @@ export class Input {
     this.mouse.clicked = false;
     this.mouse.released = false;
     this.mouse.rightClicked = false;
+    this.mouse.rightReleased = false;
   }
 }

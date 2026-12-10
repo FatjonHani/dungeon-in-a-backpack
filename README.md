@@ -4,7 +4,7 @@
 [![publish](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/publish.yml)
 [![spellcheck](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml/badge.svg)](https://github.com/FatjonHani/dungeon-in-a-backpack/actions/workflows/spellcheck.yml)
 
-A pixel art dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Fights run automatically: weapons, armor, potions and gems in your backpack do the work.
+A pixel art action dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Put any two items into your hands and fight: sword and shield, dagger and bow, or two magic staffs.
 
 **Play it:** <https://fatjonhani.github.io/dungeon-in-a-backpack/>
 **Latest metrics:** <https://fatjonhani.github.io/dungeon-in-a-backpack/metrics/report.md>
@@ -16,17 +16,21 @@ The game started as the [Tetris game](https://github.com/ViktorHofer/typescript-
 | Action | Keys |
 | --- | --- |
 | Move | WASD or arrow keys |
-| Open chest, rest at checkpoint, take stairs | E |
-| Backpack | Tab or I |
+| Aim | Mouse |
+| Use left hand / right hand | Left click / right click |
+| Block with a shield | Hold right click |
+| Dodge roll | Space |
+| Drink a potion from a quick slot | 1, 2, 3 |
+| Open chest, pick up loot, rest at checkpoint, take stairs | E |
+| Backpack (drag items onto L, R or 1 to 3 to equip them) | Tab or I |
 | Map | M |
 | Rotate item while dragging | R or right click |
-| Drink a potion | Right click it in the backpack |
-| Speed up a fight | Hold Space |
 
 - Large items snap to whole backpack cells. Small items like gems and arrows only need a quarter of a cell, so four of them fit into one cell.
 - A gem that touches a weapon gives it an element: ruby burns, sapphire slows, emerald poisons, topaz adds critical hits.
 - Weapons and armor come in iron, silver, gold and diamond.
 - Checkpoints save the game, heal you and have a chest with unlimited storage.
+- Enemies flash red before they attack. Dodge, block or hit them hard to interrupt.
 - Beat the boss to open the stairs and grow your backpack.
 
 ## Build and test locally
