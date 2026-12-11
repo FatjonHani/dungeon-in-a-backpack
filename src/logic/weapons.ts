@@ -26,7 +26,7 @@ const MELEE: Record<string, Partial<HandProfile>> = {
   dagger: { style: 'swing', reach: 16, arc: 100, cooldown: 0.32, knockback: 40 },
   sword: { style: 'swing', reach: 22, arc: 120, cooldown: 0.5, knockback: 70 },
   axe: { style: 'swing', reach: 22, arc: 140, cooldown: 0.75, knockback: 110 },
-  hammer: { style: 'swing', reach: 24, arc: 160, cooldown: 1.05, knockback: 170 },
+  hammer: { style: 'swing', reach: 24, arc: 160, cooldown: 1.1, knockback: 170 },
   spear: { style: 'thrust', reach: 34, arc: 36, cooldown: 0.6, knockback: 90 },
 };
 

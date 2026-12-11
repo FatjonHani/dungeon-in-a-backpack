@@ -2,6 +2,16 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-11 – Day 1: balance for frost staff and hammer
+
+- Issue #2: the metrics report had two warnings since the switch to action combat.
+- Frost staff: damage 5 → 7 and cooldown 1.5s → 1.3s. It now hits harder per bolt than the fire staff, which makes up for the missing burn damage. Slowing stays its special effect.
+- War hammer: swing cooldown 1.05s → 1.1s. It still hits hardest per swing but no longer melts the boss.
+- The DPS column of the metrics report now uses the real numbers in the hand (damage and cooldown of the hand profile) instead of the old item values from the automatic fights, so melee DPS is no longer shown far too low.
+- New unit tests check both budgets with the same simulation as the metrics script.
+
+Metrics before → after: frost staff kills a slime in 8.6s → 5s (budget 6s), hammer kills the boss in 11.9s → 12.5s (budget at least 12s). Warnings 2 → 0. JavaScript bundle unchanged at 22.6 kB gzip.
+
 ## 2026-12-10 – Day 0c: hotbar and sharp text
 
 - Owner's feedback after playing: two hands felt messy and weapons floated next to the player.

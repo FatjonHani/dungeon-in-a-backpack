@@ -46,7 +46,8 @@ for (const def of Object.values(ITEMS)) {
   if (!isWeapon(def)) continue;
   const ttk: Record<string, number> = {};
   for (const enemy of enemies) ttk[enemy] = timeToKill(def.id, enemy);
-  balance.push({ item: def.id, ttk, dps: Math.round(((def.damage ?? 0) / (def.cooldown ?? 1)) * 10) / 10 });
+  const profile = handProfile(new Backpack(), createItem(def.id));
+  balance.push({ item: def.id, ttk, dps: Math.round((profile.damage / profile.cooldown) * 10) / 10 });
 }
 
 const warnings: string[] = [];
