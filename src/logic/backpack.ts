@@ -9,6 +9,8 @@ import { defOf, isWeapon, type Element, type Item } from './items';
 export type Placement = { item: Item; x: number; y: number };
 
 export const SUB = 2;
+/** Largest backpack in large cells (width and height). */
+export const MAX_BACKPACK = 8;
 
 export class Backpack {
   width: number;
@@ -118,6 +120,22 @@ export class Backpack {
   grow(extraColumns: number, extraRows: number): void {
     this.width += extraColumns;
     this.height += extraRows;
+  }
+
+  /** True while the backpack can still get another row or column. */
+  canUpgrade(): boolean {
+    return this.width < MAX_BACKPACK || this.height < MAX_BACKPACK;
+  }
+
+  /**
+   * One backpack upgrade: adds a column while the backpack is not wider than tall, otherwise a row,
+   * so it grows evenly up to MAX_BACKPACK × MAX_BACKPACK. Returns what was added.
+   */
+  upgrade(): 'column' | 'row' | null {
+    const column = this.width < MAX_BACKPACK && (this.width <= this.height || this.height >= MAX_BACKPACK);
+    if (column) { this.grow(1, 0); return 'column'; }
+    if (this.height < MAX_BACKPACK) { this.grow(0, 1); return 'row'; }
+    return null;
   }
 
   /** How many quarter cells are still free. */

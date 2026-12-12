@@ -23,6 +23,7 @@ const CANDIDATES: Record<string, string[]> = {
   checkpoint: ['chest_golden_open_full_anim', 'chest_mimic_open_anim', 'checkpoint'],
   stairs: ['floor_ladder', 'floor_stairs', 'stairs'],
   coin: ['coin_anim', 'gem'],
+  backpackUpgrade: ['backpack'],
   shield: ['shield', 'shield'],
   helmet: ['helmet', 'helmet'],
   armor: ['armor', 'armor'],
