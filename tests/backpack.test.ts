@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Backpack } from '../src/logic/backpack';
+import { Backpack, MAX_BACKPACK } from '../src/logic/backpack';
 import { createItem } from '../src/logic/items';
 
 describe('Backpack grid', () => {
@@ -82,5 +82,30 @@ describe('Backpack grid', () => {
     expect(bag.width).toBe(7);
     expect(bag.placements).toHaveLength(1);
     expect(bag.canPlace(createItem('helmet'), 12, 12)).toBe(true);
+  });
+
+  it('adds a column first, then a row, so the backpack grows evenly', () => {
+    const bag = new Backpack();
+    expect(bag.upgrade()).toBe('column');
+    expect([bag.width, bag.height]).toEqual([7, 6]);
+    expect(bag.upgrade()).toBe('row');
+    expect([bag.width, bag.height]).toEqual([7, 7]);
+  });
+
+  it('stops growing at the maximum size', () => {
+    const bag = new Backpack();
+    let upgrades = 0;
+    while (bag.upgrade()) upgrades++;
+    expect(upgrades).toBe(4);
+    expect([bag.width, bag.height]).toEqual([MAX_BACKPACK, MAX_BACKPACK]);
+    expect(bag.canUpgrade()).toBe(false);
+    expect(bag.upgrade()).toBeNull();
+  });
+
+  it('fills the missing side when only one side is at the maximum', () => {
+    const bag = new Backpack(8, 6);
+    expect(bag.upgrade()).toBe('row');
+    const tall = new Backpack(6, 8);
+    expect(tall.upgrade()).toBe('column');
   });
 });

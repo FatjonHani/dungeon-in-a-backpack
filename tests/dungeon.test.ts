@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { allRoomsReachable, generateDungeon, ROOM_TILES, roomAtTile, tileAt, TILE_FLOOR } from '../src/logic/dungeon';
 import { createRng } from '../src/logic/rng';
-import { rollLoot } from '../src/logic/loot';
+import { chestUpgradeChance, rollLoot } from '../src/logic/loot';
 import { rotate, rotateTimes, SHAPES } from '../src/logic/shapes';
 
 describe('shapes from Tetris', () => {
@@ -50,6 +50,26 @@ describe('loot', () => {
     const loot = rollLoot(createRng(1), 1, 'boss');
     expect(loot.items).toHaveLength(3);
     expect(loot.backpackUpgrade).toBe(true);
+  });
+
+  it('never puts a backpack upgrade into a chest on floor 1', () => {
+    const rng = createRng(3);
+    for (let i = 0; i < 300; i++) expect(rollLoot(rng, 1, 'chest').backpackUpgrade).toBe(false);
+  });
+
+  it('sometimes puts a backpack upgrade into chests on deeper floors', () => {
+    expect(chestUpgradeChance(2)).toBeCloseTo(0.15);
+    expect(chestUpgradeChance(20)).toBeCloseTo(0.35);
+    const rng = createRng(4);
+    let found = 0;
+    for (let i = 0; i < 1000; i++) if (rollLoot(rng, 3, 'chest').backpackUpgrade) found++;
+    expect(found / 1000).toBeGreaterThan(0.12);
+    expect(found / 1000).toBeLessThan(0.28);
+  });
+
+  it('never drops a backpack upgrade from normal enemies', () => {
+    const rng = createRng(5);
+    for (let i = 0; i < 300; i++) expect(rollLoot(rng, 5, 'enemy').backpackUpgrade).toBe(false);
   });
 
   it('finds better materials on deeper floors', () => {

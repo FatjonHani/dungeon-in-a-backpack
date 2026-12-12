@@ -134,6 +134,7 @@ const FALLBACK: Record<string, string[]> = {
   potion: ['.kk.', '.ww.', 'krrk', 'krrk', '.kk.'],
   gem: ['..kkkk..', '.kwwgGk.', 'kwwggGGk', 'kwgggGGk', 'kggggGGk', '.kgGGGk.', '..kGGk..', '...kk...'],
   arrow: ['...w', '..n.', '.n..', 'y...'],
+  backpack: ['....kkkk....', '...kN..Nk...', '..kkkkkkkk..', '.knnwnnnnnk.', 'knnwnnnnnnnk', 'knNnnnnnnNnk', 'kNNkkyykkNNk', 'kNkNnYYnNkNk', 'kNkNnnnnNkNk', 'kNkNNNNNNkNk', 'kNkkkkkkkkNk', 'kNNNNNNNNNNk', '.kkkkkkkkkk.'],
 };
 
 function fallbackKey(name: string): string {

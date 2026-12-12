@@ -2,6 +2,18 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-12 – Day 2: backpack upgrades in chests
+
+- Issue #3: until now the backpack only grew after a boss. Chests on floor 2 and deeper can now hold a backpack upgrade (15% on floor 2, plus 5% per floor, at most 35%). Floor 1 chests and normal enemies never drop one.
+- Every upgrade adds one column or one row: a column while the backpack is not wider than tall, otherwise a row. So it grows evenly 6×6 → 7×6 → 7×7 → 8×7 → 8×8. The maximum is 8×8.
+- The boss now drops the same pickup, worth two upgrades, instead of growing the backpack silently.
+- The upgrade is a new handmade pixel art backpack (straps, front pocket, golden buckle). It pops out of the chest in an arc, bounces, hovers with a golden glow and orbiting sparkles, then flies to the player and bursts into gold particles with a short screen shake.
+- A full 8×8 backpack turns the upgrade into 25 gold instead.
+- Still missing: buying upgrades from a trader. That belongs to issue #9 (plague doctor trader).
+- New unit tests for the growth order, the 8×8 limit and the drop chances.
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 22.6 kB → 23.3 kB gzip.
+
 ## 2026-12-11 – Day 1: balance for frost staff and hammer
 
 - Issue #2: the metrics report had two warnings since the switch to action combat.

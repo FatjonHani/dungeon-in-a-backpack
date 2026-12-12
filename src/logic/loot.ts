@@ -27,6 +27,12 @@ export function rollTier(rng: Rng, floor: number, source: LootSource): Tier {
   return TIER_ORDER[0];
 }
 
+/** Chance that a chest holds a backpack upgrade: none on floor 1, then 15% rising by 5% per floor up to 35%. */
+export function chestUpgradeChance(floor: number): number {
+  if (floor < 2) return 0;
+  return Math.min(0.35, 0.15 + (floor - 2) * 0.05);
+}
+
 export function rollLoot(rng: Rng, floor: number, source: LootSource): Loot {
   const count = source === 'boss' ? 3 : source === 'chest' ? rng.int(1, 2) : (rng.chance(0.6) ? 1 : 0);
   const items: Item[] = [];
@@ -37,5 +43,6 @@ export function rollLoot(rng: Rng, floor: number, source: LootSource): Loot {
     items.push(createItem(id, tier, def.stack ? rng.int(4, def.stack) : 1));
   }
   const gold = source === 'boss' ? rng.int(40, 60) : source === 'chest' ? rng.int(8, 20) : rng.int(1, 6);
-  return { items, gold, backpackUpgrade: source === 'boss' };
+  const backpackUpgrade = source === 'boss' || (source === 'chest' && floor >= 2 && rng.chance(chestUpgradeChance(floor)));
+  return { items, gold, backpackUpgrade };
 }

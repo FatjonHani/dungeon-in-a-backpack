@@ -27,6 +27,8 @@ type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; roo
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
+/** A backpack upgrade that pops out of a chest or boss, hovers for a moment and then flies to the player. */
+type Upgrade = { x: number; y: number; vx: number; vy: number; z: number; vz: number; t: number; steps: number };
 type Swing = { t: number; dur: number; angle: number; profile: HandProfile; hit: Set<number> };
 type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
@@ -57,6 +59,7 @@ export class Game {
   shots: Shot[] = [];
   drops: Drop[] = [];
   coins: Coin[] = [];
+  upgrades: Upgrade[] = [];
   explored = new Set<number>();
   bossDefeated = false;
   bossIntro = 0;
@@ -111,6 +114,7 @@ export class Game {
     this.shots = [];
     this.drops = [];
     this.coins = [];
+    this.upgrades = [];
     let id = 0;
     for (const s of this.dungeon.spawns) {
       const x = s.x * T + T / 2, y = s.y * T + T - 2;
@@ -309,6 +313,7 @@ export class Game {
     if (room >= 0) this.explored.add(room);
     for (const e of this.enemies) if (e.alive) this.updateEnemy(e, dt, room);
     this.updateCoins(dt);
+    this.updateUpgrades(dt);
     this.bossIntro = Math.max(0, this.bossIntro - dt);
 
     for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
@@ -428,9 +433,57 @@ export class Game {
     if (loot.items.length) this.drops.push({ x: e.x, y: e.y, items: loot.items, t: 0 });
     if (e.def.boss) {
       this.bossDefeated = true;
-      if (loot.backpackUpgrade && this.backpack.width < 8) { this.backpack.grow(1, 1); this.say(`Boss besiegt! Rucksack ${this.backpack.width}×${this.backpack.height}`); }
-      else this.say('Boss besiegt! Die Treppe ist offen.');
+      this.say('Boss besiegt! Die Treppe ist offen.');
+      if (loot.backpackUpgrade) this.spawnUpgrade(e.x, e.y, 2);
     }
+  }
+
+  /** Spawns a backpack upgrade pickup, or gives gold instead when the backpack is already full size. */
+  private spawnUpgrade(x: number, y: number, steps: number): void {
+    if (!this.backpack.canUpgrade()) {
+      this.player.gold += 25 * steps;
+      this.effects.text(this.player.x, this.player.y - 34, `+${25 * steps} Gold (Rucksack voll ausgebaut)`, '#ffd166');
+      return;
+    }
+    const a = Math.random() * Math.PI * 2;
+    this.upgrades.push({ x, y, vx: Math.cos(a) * 18, vy: Math.sin(a) * 10, z: 0, vz: 95, t: 0, steps });
+    this.effects.emit(x, y - 8, 20, { colors: ['#ffffff', '#ffd166', '#f2c6a0'], speed: 50, gravity: -10 });
+  }
+
+  private updateUpgrades(dt: number): void {
+    const p = this.player;
+    for (const u of this.upgrades) {
+      u.t += dt;
+      if (u.t < 1.1) {
+        // pop out in an arc, bounce once and hover
+        u.vz -= 260 * dt;
+        u.z = Math.max(0, u.z + u.vz * dt);
+        if (u.z === 0 && u.vz < 0) u.vz = -u.vz * 0.35;
+        u.x += u.vx * dt; u.y += u.vy * dt;
+        u.vx *= 0.92; u.vy *= 0.92;
+        continue;
+      }
+      const tx = p.x, ty = p.y - 4;
+      const a = Math.atan2(ty - u.y, tx - u.x);
+      const speed = 60 + (u.t - 1.1) * 260;
+      u.x += Math.cos(a) * speed * dt;
+      u.y += Math.sin(a) * speed * dt;
+      u.z += (10 - u.z) * Math.min(1, dt * 6);
+      if (Math.random() < 0.5) this.effects.emit(u.x, u.y - u.z - 6, 1, { colors: ['#fff7c2', '#ffd166'], speed: 6, max: 0.4 });
+      if (Math.hypot(tx - u.x, ty - u.y) < 7) {
+        u.t = -99;
+        let grown = 0;
+        for (let i = 0; i < u.steps; i++) if (this.backpack.upgrade()) grown++;
+        if (grown) {
+          this.say(`Rucksack erweitert! Jetzt ${this.backpack.width}×${this.backpack.height}`);
+          this.effects.text(p.x, p.y - 34, 'Rucksack +', '#ffd166');
+        }
+        this.effects.emit(p.x, p.y - 10, 36, { colors: ['#ffffff', '#fff7c2', '#ffd166', '#c9962e'], speed: 70, gravity: -30 });
+        this.effects.addShake(2);
+        this.freeze = 0.05;
+      }
+    }
+    this.upgrades = this.upgrades.filter((u) => u.t > -1);
   }
 
   private updateCoins(dt: number): void {
@@ -569,7 +622,7 @@ export class Game {
     if (prop.kind === 'chest' && !prop.opened) {
       prop.opened = true;
       this.effects.emit(prop.x, prop.y - 8, 24, { colors: ['#fff7c2', '#ffd166', '#c9962e'], speed: 40, gravity: 60 });
-      this.giveLoot('chest');
+      this.giveLoot('chest', prop);
     } else if (prop.kind === 'checkpoint') {
       this.player.hp = this.player.maxHp;
       this.checkpoint = { x: prop.x, y: prop.y + 10 };
@@ -586,8 +639,9 @@ export class Game {
     }
   }
 
-  private giveLoot(source: LootSource): void {
+  private giveLoot(source: LootSource, at: { x: number; y: number }): void {
     const loot = rollLoot(this.rng, this.floor, source);
+    if (loot.backpackUpgrade) this.spawnUpgrade(at.x, at.y + 2, 1);
     this.player.gold += loot.gold;
     if (loot.gold) this.effects.text(this.player.x, this.player.y - 26, `+${loot.gold} Gold`, '#ffd166');
     if (loot.items.length) { this.activeDrop = null; this.openInventory('loot', loot.items); }
@@ -648,6 +702,7 @@ export class Game {
     const list: Drawable[] = [];
     for (const pr of this.props) list.push({ y: pr.y - 4, draw: () => this.drawProp(pr, pr.x - cam.x, pr.y - cam.y) });
     for (const dr of this.drops) list.push({ y: dr.y - 2, draw: () => this.drawDrop(dr, dr.x - cam.x, dr.y - cam.y) });
+    for (const u of this.upgrades) list.push({ y: u.y, draw: () => this.drawUpgrade(u, u.x - cam.x, u.y - cam.y) });
     for (const e of this.enemies) if (e.alive) list.push({ y: e.y, draw: () => this.drawEnemy(e, e.x - cam.x, e.y - cam.y) });
     const p = this.player;
     list.push({ y: p.y, draw: () => this.drawPlayer(p.x - cam.x, p.y - cam.y) });
@@ -663,6 +718,7 @@ export class Game {
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
       if (pr.kind === 'chest' && !pr.opened) lights.push({ x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 22, color: '#ffd166', strength: 0.7, flicker: 0.1 });
     }
+    for (const u of this.upgrades) lights.push({ x: u.x - cam.x, y: u.y - u.z - 8 - cam.y, radius: 34, color: '#ffd166', strength: 1.2, flicker: 0.2 });
     for (const dr of this.drops) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: 26, color: bestTierColor(dr.items), strength: 1, flicker: 0.2 });
     for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: 34, color: s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2 });
     for (const e of this.enemies) {
@@ -814,6 +870,26 @@ export class Game {
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
     drawSpriteTinted(this.ctx, name, x, y - 2 + bob, TIERS[best.tier].color, best.tier === 'iron' ? 0 : 0.4, 0, false, scale);
     if (Math.random() < 0.08) this.effects.emit(dr.x, dr.y - 8, 1, { colors: ['#ffffff', bestTierColor(dr.items)], speed: 10, gravity: -20, max: 0.8 });
+  }
+
+  private drawUpgrade(u: Upgrade, x: number, y: number): void {
+    const c = this.ctx;
+    const hover = u.t < 1.1 && u.z < 1 ? Math.sin(this.time * 6) * 1 : 0;
+    const top = y - u.z + hover;
+    // shadow on the floor
+    c.fillStyle = 'rgba(0,0,0,0.35)';
+    c.beginPath(); c.ellipse(Math.round(x), Math.round(y), 5, 2, 0, 0, Math.PI * 2); c.fill();
+    // soft golden halo and four orbiting sparkles
+    c.fillStyle = 'rgba(255,209,102,0.18)';
+    c.beginPath(); c.arc(Math.round(x), Math.round(top - 7), 9 + Math.sin(this.time * 5), 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = this.time * 3 + (i * Math.PI) / 2;
+      const sx = Math.round(x + Math.cos(a) * 10), sy = Math.round(top - 7 + Math.sin(a) * 5);
+      c.fillStyle = i % 2 ? '#ffffff' : '#ffd166';
+      c.fillRect(sx, sy, 1, 1);
+      if (Math.sin(this.time * 8 + i) > 0.6) { c.fillRect(sx - 1, sy, 3, 1); c.fillRect(sx, sy - 1, 1, 3); }
+    }
+    drawSprite(c, art('backpackUpgrade'), x, top);
   }
 
   private drawCrosshair(): void {
