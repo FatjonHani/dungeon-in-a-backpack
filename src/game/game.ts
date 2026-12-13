@@ -1,13 +1,13 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, isWalkable, roomAtTile, tileAt, TILE_WALL, type Dungeon } from '../logic/dungeon';
-import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item } from '../logic/items';
+import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { applyElements, armorValue, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, type HandProfile, type Status } from '../logic/weapons';
+import { applyElements, armorValue, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
 import { Effects, Lighting, type Light } from '../render/effects';
-import { drawSprite, drawSpriteTinted, spriteSize } from '../render/sprites';
+import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
 
@@ -712,6 +712,8 @@ export class Game {
     for (const coin of this.coins) drawSprite(c, art('coin'), coin.x - cam.x, coin.y - cam.y + 4, this.time * 10);
 
     const lights: Light[] = [{ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 120, color: '#ffe3b0', strength: 0.6 }];
+    const shine = bestShine(wornArmor(this.backpack));
+    if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
     for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: '#ff8a3d', strength: 1.1, flicker: 0.3 });
     for (const pr of this.props) {
       if (pr.kind === 'checkpoint') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
@@ -746,9 +748,31 @@ export class Game {
     const behind = Math.sin(p.aim) < -0.3;
     if (behind) this.drawHands(x, y);
     const name = art(p.hurt > 0 ? 'heroHit' : p.moving ? 'heroRun' : 'heroIdle');
+    const worn = wornArmor(this.backpack);
     if (p.hurt > 0) drawSpriteTinted(c, name, x, y, '#ff4d6a', 0.5, this.time * 8, p.flip);
-    else drawSprite(c, name, x, y, this.time * (p.moving ? 10 : 6), p.flip);
+    else if (worn.helmet || worn.body) {
+      // helmet and chest armor repaint the knight's metal in their material
+      const { h } = spriteSize(name);
+      const split = h >= 28 ? h - 6 : Math.round(h / 2);
+      drawSpriteMetal(c, name, x, y, worn.helmet && TIERS[worn.helmet].ramp, worn.body && TIERS[worn.body].ramp, split, this.time * (p.moving ? 10 : 6), p.flip);
+      this.sparkleArmor(worn.helmet, p.x, p.y - 14);
+      this.sparkleArmor(worn.body, p.x, p.y - 4);
+    } else drawSprite(c, name, x, y, this.time * (p.moving ? 10 : 6), p.flip);
     if (!behind) this.drawHands(x, y);
+  }
+
+  /** Gold and diamond armor glitters on the player. */
+  private sparkleArmor(tier: Tier | null, x: number, y: number): void {
+    if (tier !== 'gold' && tier !== 'diamond') return;
+    if (Math.random() < (tier === 'diamond' ? 0.12 : 0.07)) {
+      this.effects.emit(x + (Math.random() - 0.5) * 10, y + (Math.random() - 0.5) * 6, 1, { colors: ['#ffffff', TIERS[tier].color], speed: 8, gravity: -14, max: 0.6 });
+    }
+  }
+
+  /** Draws equipment: armor gets its metal repainted in the material, weapons get a colour wash. */
+  private drawGear(item: Item, name: string, x: number, y: number, tint: number, scale = 1, rotation = 0): void {
+    if (defOf(item).kind === 'armor' && item.tier !== 'iron') drawSpriteMetal(this.ctx, name, x, y, TIERS[item.tier].ramp, TIERS[item.tier].ramp, 0, 0, false, scale, rotation);
+    else drawSpriteTinted(this.ctx, name, x, y, TIERS[item.tier].color, tint, 0, false, scale, rotation);
   }
 
   /** Draws the selected hotbar item in the player's hand. */
@@ -765,7 +789,7 @@ export class Game {
     const px = x, py = y - 8;
     if (def.id === 'shield') {
       const d = p.blocking ? 7 : 3;
-      drawSpriteTinted(c, name, px + Math.cos(p.aim) * d, py + 6 + Math.sin(p.aim) * d * 0.6, color, tint);
+      this.drawGear(item, name, px + Math.cos(p.aim) * d, py + 6 + Math.sin(p.aim) * d * 0.6, tint);
       return;
     }
     if (def.kind === 'potion') {
@@ -868,7 +892,7 @@ export class Game {
     const name = art(defOf(best).sprite);
     const size = spriteSize(name);
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
-    drawSpriteTinted(this.ctx, name, x, y - 2 + bob, TIERS[best.tier].color, best.tier === 'iron' ? 0 : 0.4, 0, false, scale);
+    this.drawGear(best, name, x, y - 2 + bob, best.tier === 'iron' ? 0 : 0.4, scale);
     if (Math.random() < 0.08) this.effects.emit(dr.x, dr.y - 8, 1, { colors: ['#ffffff', bestTierColor(dr.items)], speed: 10, gravity: -20, max: 0.8 });
   }
 
@@ -1207,7 +1231,7 @@ export class Game {
     const fits = sw * scale <= w + 1 && sh * scale <= h + 1;
     const finalScale = fits ? scale : Math.max(0.5, Math.min(w / sw, h / sh));
     const tint = item.tier === 'iron' ? 0 : item.tier === 'silver' ? 0.35 : item.tier === 'gold' ? 0.45 : 0.5;
-    drawSpriteTinted(this.ctx, name, x + w / 2, y + h / 2 + (size.h * finalScale) / 2, TIERS[item.tier].color, tint, 0, false, finalScale, rotation);
+    this.drawGear(item, name, x + w / 2, y + h / 2 + (size.h * finalScale) / 2, tint, finalScale, rotation);
   }
 
   private drawItemInBag(item: Item, x: number, y: number, fine: number, alpha: number): void {
@@ -1320,6 +1344,13 @@ function hash(x: number, y: number): number {
 
 function elementColor(element: string): string {
   return element === 'fire' ? '#ff8a3d' : element === 'ice' ? '#7ff3ff' : element === 'poison' ? '#9bff5c' : '#ffd166';
+}
+
+/** The brightest gold or diamond piece the player wears, if any. */
+function bestShine(worn: WornArmor): Tier | null {
+  if (worn.helmet === 'diamond' || worn.body === 'diamond') return 'diamond';
+  if (worn.helmet === 'gold' || worn.body === 'gold') return 'gold';
+  return null;
 }
 
 function tierRank(item: Item): number {
