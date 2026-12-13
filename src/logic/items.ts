@@ -22,11 +22,14 @@ export type ItemDef = {
   description: string;
 };
 
-export const TIERS: Record<Tier, { name: string; multiplier: number; color: string }> = {
-  iron: { name: 'Eisen', multiplier: 1, color: '#a9b0c8' },
-  silver: { name: 'Silber', multiplier: 1.3, color: '#dfe7ff' },
-  gold: { name: 'Gold', multiplier: 1.65, color: '#ffd166' },
-  diamond: { name: 'Diamant', multiplier: 2.1, color: '#7ff3ff' },
+/** A metal colour ramp: shadow, base and highlight. */
+export type Ramp = [string, string, string];
+
+export const TIERS: Record<Tier, { name: string; multiplier: number; color: string; ramp: Ramp }> = {
+  iron: { name: 'Eisen', multiplier: 1, color: '#a9b0c8', ramp: ['#454a60', '#8d93ab', '#dde2ee'] },
+  silver: { name: 'Silber', multiplier: 1.3, color: '#dfe7ff', ramp: ['#5d6a92', '#c2cff0', '#ffffff'] },
+  gold: { name: 'Gold', multiplier: 1.65, color: '#ffd166', ramp: ['#8a4f14', '#e8a634', '#fff3b0'] },
+  diamond: { name: 'Diamant', multiplier: 2.1, color: '#7ff3ff', ramp: ['#2f5fc4', '#78d4ff', '#ffffff'] },
 };
 
 export const TIER_ORDER: Tier[] = ['iron', 'silver', 'gold', 'diamond'];

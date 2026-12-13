@@ -3,11 +3,15 @@
  * The tile list file describes every sprite as "name x y width height [frames]".
  * When the atlas is missing, simple built-in pixel sprites are drawn instead.
  */
+import type { Ramp } from '../logic/items';
+import { recolorMetal } from './recolor';
+
 export type SpriteFrame = { x: number; y: number; w: number; h: number };
 type Entry = { frames: SpriteFrame[] };
 
 const entries = new Map<string, Entry>();
 let atlas: HTMLImageElement | null = null;
+const metalCache = new Map<string, HTMLCanvasElement>();
 
 export async function loadAtlas(imageUrl: string, listUrl: string): Promise<boolean> {
   try {
@@ -22,6 +26,7 @@ export async function loadAtlas(imageUrl: string, listUrl: string): Promise<bool
     ]);
     parseTileList(list);
     atlas = image;
+    metalCache.clear();
     return true;
   } catch {
     atlas = null;
@@ -73,6 +78,36 @@ export function drawSpriteTinted(ctx: CanvasRenderingContext2D, name: string, x:
   ctx.translate(Math.round(x), Math.round(y - (h * scale) / 2));
   ctx.rotate((rotation * Math.PI) / 2);
   ctx.drawImage(tintCanvas, -size / 2, -size / 2);
+  ctx.restore();
+}
+
+/**
+ * Draws a sprite with its metal repainted in material colours (helmets, armor, shields and the armored knight).
+ * Rows above `split` get `top`, the rest `bottom`. Results are cached per frame and ramp.
+ */
+export function drawSpriteMetal(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, top: Ramp | null, bottom: Ramp | null, split: number, frame = 0, flip = false, scale = 1, rotation = 0): void {
+  if (typeof document === 'undefined') return;
+  const { w, h } = spriteSize(name);
+  const count = (atlas && entries.get(name)?.frames.length) || 1;
+  const index = Math.floor(frame) % count;
+  const key = `${name}|${index}|${top}|${bottom}|${split}`;
+  let canvas = metalCache.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const t = canvas.getContext('2d')!;
+    drawSprite(t, name, w / 2, h, index);
+    const image = t.getImageData(0, 0, w, h);
+    recolorMetal(image.data, w, top, bottom, split);
+    t.putImageData(image, 0, 0);
+    metalCache.set(key, canvas);
+  }
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y - (h * scale) / 2));
+  ctx.rotate((rotation * Math.PI) / 2);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(canvas, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
   ctx.restore();
 }
 

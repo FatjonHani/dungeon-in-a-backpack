@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-13 – Day 3: armor looks like its material
+
+- Issue #4: helmets, chest armor and shields already came in iron, silver, gold and diamond with more armor for better materials, but they only got a faint color wash and the player always looked the same.
+- Every material now has its own metal color ramp (shadow, base, highlight): steel grey iron, bright silver, warm gold and icy diamond. Armor in the backpack, on the floor and the shield in the hand is repainted pixel by pixel with that ramp instead of a wash, so outlines, the golden emblem and the shield cross keep their colors.
+- The knight now wears his armor: the best helmet in the backpack repaints his helmet, the best chest armor repaints his body. Without armor he keeps his normal look. Gold and diamond pieces glitter with small sparkles and give the player a soft glow in their color.
+- Repainted sprites are cached per animation frame, so this costs almost nothing per frame.
+- New unit tests: more armor for every better material, which helmet and chest armor are worn, shields are not worn, and the repainting keeps outline, warm pixels and transparency.
+- Still missing: separate armor slots (issue #13) and a material look for weapons beyond the wash (issue #6).
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 23.4 kB → 24.2 kB gzip.
+
 ## 2026-12-12 – Day 2: backpack upgrades in chests
 
 - Issue #3: until now the backpack only grew after a boss. Chests on floor 2 and deeper can now hold a backpack upgrade (15% on floor 2, plus 5% per floor, at most 35%). Floor 1 chests and normal enemies never drop one.
