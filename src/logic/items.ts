@@ -2,7 +2,7 @@ import type { ShapeName } from './shapes';
 
 export type ItemKind = 'melee' | 'ranged' | 'magic' | 'armor' | 'potion' | 'gem' | 'ammo';
 export type Tier = 'iron' | 'silver' | 'gold' | 'diamond';
-export type Element = 'fire' | 'ice' | 'poison' | 'crit';
+export type Element = 'fire' | 'ice' | 'poison' | 'crit' | 'shock';
 /** large items snap to whole backpack cells, small items to quarter cells. */
 export type ItemSize = 'large' | 'small';
 
@@ -43,6 +43,7 @@ export const ITEMS: Record<string, ItemDef> = {
   bow: { id: 'bow', name: 'Bogen', kind: 'ranged', size: 'large', shape: 'J', sprite: 'weapon_bow', damage: 9, cooldown: 1.2, description: 'Braucht Pfeile im Rucksack.' },
   fireStaff: { id: 'fireStaff', name: 'Feuerstab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_red_magic_staff', damage: 6, cooldown: 1.5, element: 'fire', description: 'Setzt Gegner in Brand.' },
   frostStaff: { id: 'frostStaff', name: 'Froststab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_green_magic_staff', damage: 7, cooldown: 1.3, element: 'ice', description: 'Verlangsamt Gegner.' },
+  lightningStaff: { id: 'lightningStaff', name: 'Blitzstab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_lightning_staff', damage: 6, cooldown: 1.1, element: 'shock', description: 'Blitze springen auf nahe Gegner über.' },
   shield: { id: 'shield', name: 'Schild', kind: 'armor', size: 'large', shape: 'O', sprite: 'shield', defense: 3, description: 'Blockt Schaden.' },
   helmet: { id: 'helmet', name: 'Helm', kind: 'armor', size: 'large', shape: 'DOT', sprite: 'helmet', defense: 1, description: 'Etwas Schutz für den Kopf.' },
   armor: { id: 'armor', name: 'Rüstung', kind: 'armor', size: 'large', shape: 'T', sprite: 'armor', defense: 5, description: 'Schwer, aber sicher.' },
