@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-14 – Day 4: lightning staff
+
+- Issue #5 asks for three new weapons. Today: the lightning staff, the first of them.
+- It casts fast bolts (twice the speed of the other staffs) with the new element shock. When a bolt hits, the lightning jumps to the nearest enemy within 64 pixels and from there to the next one, at most two jumps. Every jump keeps 60% of the damage and has no knockback. A shock interrupts a normal enemy that is winding up an attack, like a heavy hammer blow, so it rewards good timing.
+- Look and feel: a handmade pixel art staff (forked silver head, glowing yellow crystal, golden bands) that crackles with sparks and lights up the player's hand. The bolt is a jagged white, cyan and blue streak; the jumps are zigzag lightning arcs that flicker, re-jag every few frames and flash blue light into the dark room, with spark particles and a small screen shake.
+- It drops from chests (same chance as the other staffs) and from the boss.
+- New unit tests: nearest target first, range limit, no double hits, jumps measured from the last enemy, jump limit, weaker jumps, interruption, and the balance budgets for the slime and the boss.
+- Still missing from issue #5: the second bow (`weapon_bow_2`) and throwing axes.
+
+Metrics: no warnings before and after. New row: lightning staff kills a slime in 5.3s (budget 6s) and the boss in 30.4s, single target only, the jumps come on top. Other weapons and dungeon numbers unchanged. JavaScript bundle 24.2 kB → 25.3 kB gzip.
+
 ## 2026-12-13 – Day 3: armor looks like its material
 
 - Issue #4: helmets, chest armor and shields already came in iron, silver, gold and diamond with more armor for better materials, but they only got a faint color wash and the player always looked the same.

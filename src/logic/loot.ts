@@ -6,8 +6,8 @@ export type Loot = { items: Item[]; gold: number; backpackUpgrade: boolean };
 
 const WEIGHTS: Record<LootSource, Array<[string, number]>> = {
   enemy: [['potion', 4], ['arrows', 3], ['ruby', 1], ['sapphire', 1], ['emerald', 1], ['topaz', 1], ['dagger', 1]],
-  chest: [['sword', 3], ['axe', 2], ['hammer', 1], ['spear', 2], ['bow', 2], ['fireStaff', 1], ['frostStaff', 1], ['shield', 2], ['helmet', 2], ['armor', 1], ['bigPotion', 2], ['potion', 2], ['arrows', 2], ['ruby', 1], ['sapphire', 1], ['emerald', 1], ['topaz', 1]],
-  boss: [['hammer', 2], ['axe', 2], ['fireStaff', 2], ['frostStaff', 2], ['armor', 2], ['bigPotion', 2]],
+  chest: [['sword', 3], ['axe', 2], ['hammer', 1], ['spear', 2], ['bow', 2], ['fireStaff', 1], ['frostStaff', 1], ['lightningStaff', 1], ['shield', 2], ['helmet', 2], ['armor', 1], ['bigPotion', 2], ['potion', 2], ['arrows', 2], ['ruby', 1], ['sapphire', 1], ['emerald', 1], ['topaz', 1]],
+  boss: [['hammer', 2], ['axe', 2], ['fireStaff', 2], ['frostStaff', 2], ['lightningStaff', 2], ['armor', 2], ['bigPotion', 2]],
 };
 
 function weighted(rng: Rng, table: Array<[string, number]>): string {

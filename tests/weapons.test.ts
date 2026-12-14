@@ -3,7 +3,7 @@ import { Backpack } from '../src/logic/backpack';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { createItem } from '../src/logic/items';
 import { createRng } from '../src/logic/rng';
-import { angleDiff, applyElements, armorValue, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
+import { angleDiff, applyElements, armorValue, arrowCount, CHAIN, chainProfile, chainTargets, interruptsWindup, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
 
 describe('hand profiles', () => {
   it('fights with fists when the hand is empty', () => {
@@ -136,6 +136,11 @@ describe('weapon balance (issue #2)', () => {
     expect(secondsToKill('frostStaff', 'slime')).toBeLessThanOrEqual(6);
   });
 
+  it('the lightning staff kills a slime within the 6 second budget and not the boss too fast', () => {
+    expect(secondsToKill('lightningStaff', 'slime')).toBeLessThanOrEqual(6);
+    expect(secondsToKill('lightningStaff', 'orc')).toBeGreaterThanOrEqual(12);
+  });
+
   it('the hammer needs at least 12 seconds for the boss', () => {
     expect(secondsToKill('hammer', 'orc')).toBeGreaterThanOrEqual(12);
   });
@@ -143,5 +148,56 @@ describe('weapon balance (issue #2)', () => {
   it('the frost staff hits harder than the fire staff, which burns instead', () => {
     const bag = new Backpack();
     expect(handProfile(bag, createItem('frostStaff')).damage).toBeGreaterThan(handProfile(bag, createItem('fireStaff')).damage);
+  });
+});
+
+describe('lightning staff (issue #5)', () => {
+  const first = { id: 1, x: 0, y: 0 };
+
+  it('casts fast shock bolts', () => {
+    const p = handProfile(new Backpack(), createItem('lightningStaff'));
+    expect(p.style).toBe('cast');
+    expect(p.elements).toContain('shock');
+    expect(p.projectileSpeed).toBeGreaterThan(handProfile(new Backpack(), createItem('fireStaff')).projectileSpeed);
+  });
+
+  it('jumps to the nearest enemy first, then on from there', () => {
+    const others = [first, { id: 2, x: 50, y: 0 }, { id: 3, x: 20, y: 0 }, { id: 4, x: 0, y: 200 }];
+    expect(chainTargets(first, others).map((t) => t.id)).toEqual([3, 2]);
+  });
+
+  it('never jumps further than its range and never hits an enemy twice', () => {
+    const others = [{ id: 2, x: CHAIN.range + 1, y: 0 }];
+    expect(chainTargets(first, others)).toEqual([]);
+    const pair = [first, { id: 2, x: 10, y: 0 }];
+    expect(chainTargets(first, pair, 5).map((t) => t.id)).toEqual([2]);
+  });
+
+  it('measures each jump from the last enemy hit', () => {
+    // enemy 3 is out of range of the first target but close to enemy 2
+    const others = [{ id: 2, x: 60, y: 0 }, { id: 3, x: 110, y: 0 }];
+    expect(chainTargets(first, others).map((t) => t.id)).toEqual([2, 3]);
+  });
+
+  it('stops after the allowed number of jumps', () => {
+    const others = [1, 2, 3, 4, 5].map((i) => ({ id: i + 1, x: i * 10, y: 0 }));
+    expect(chainTargets(first, others)).toHaveLength(CHAIN.jumps);
+  });
+
+  it('every jump is weaker, keeps at least 1 damage and has no knockback', () => {
+    const p = handProfile(new Backpack(), createItem('lightningStaff', 'gold'));
+    const one = chainProfile(p, 1), two = chainProfile(p, 2);
+    expect(one.damage).toBeLessThan(p.damage);
+    expect(two.damage).toBeLessThan(one.damage);
+    expect(two.damage).toBeGreaterThanOrEqual(1);
+    expect(one.knockback).toBe(0);
+    expect(chainProfile({ ...p, damage: 1 }, 2).damage).toBe(1);
+  });
+
+  it('a shock interrupts an attack wind up like a heavy blow, a dagger does not', () => {
+    const bag = new Backpack();
+    expect(interruptsWindup(handProfile(bag, createItem('lightningStaff')))).toBe(true);
+    expect(interruptsWindup(handProfile(bag, createItem('hammer')))).toBe(true);
+    expect(interruptsWindup(handProfile(bag, createItem('dagger')))).toBe(false);
   });
 });

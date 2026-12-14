@@ -162,6 +162,8 @@ const FALLBACK: Record<string, string[]> = {
   stairs: ['kkkkkkkkkkkkkkkk', 'kSSSSSSSSSSSSSSk', 'kkkkkkkkkkkkkkkk', 'k.kSSSSSSSSSSSSk', 'k.kkkkkkkkkkkkkk', 'k...kSSSSSSSSSSk', 'k...kkkkkkkkkkkk', 'k.....kSSSSSSSSk', 'kkkkkkkkkkkkkkkk'],
   sword: ['....w', '...ws', '..ws.', 'kws..', '.nk..'],
   staff: ['..r', '.n.', 'n..'],
+  // handmade: a forked silver head holding a crackling yellow crystal on a wooden shaft with golden bands
+  weapon_lightning_staff: ['.kk.....kk.', 'ksk..k..ksk', 'ksk.kwk.ksk', 'kSkkwyykkSk', 'kSkwyyyYkSk', 'kSkcyyyYkSk', '.kSkyyYkSk.', '.kSSkYkSSk.', '..kSSkSSk..', '...kYyyYk..', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '...kYyyYk..', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '....kNnk...', '...kYyyYk..', '....kkkk...'],
   bow: ['.nn.', 'n..w', 'n..w', '.nn.'],
   shield: ['..kkkkkkkk..', '.kssssssssk.', 'ksbbbbbbbbsk', 'ksbbbyybbbsk', 'ksbbyyyybbsk', 'ksbbbyybbbsk', 'ksbbbyybbbsk', 'ksbbbbbbbbsk', '.ksbbbbbbsk.', '.ksbbbbbbsk.', '..ksbbbbsk..', '...ksbbsk...', '....kssk....', '.....kk.....'],
   helmet: ['...kkkkkk...', '..kssssssk..', '.ksswwsssSk.', '.ksssssssSSk', 'kssssssssSSk', 'kskkkkkkkkSk', 'kSkSkSSkSkSk', 'kSkSkSSkSkSk', 'kSSkkkkkkSSk', '.kk......kk.'],

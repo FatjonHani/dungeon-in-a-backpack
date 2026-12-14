@@ -5,7 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, t
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { applyElements, armorValue, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
+import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
 import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
@@ -24,11 +24,13 @@ type Enemy = {
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
 };
 type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; room: number; opened: boolean };
-type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'magic'; profile: HandProfile; hit: Set<number> };
+type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
 /** A backpack upgrade that pops out of a chest or boss, hovers for a moment and then flies to the player. */
 type Upgrade = { x: number; y: number; vx: number; vy: number; z: number; vz: number; t: number; steps: number };
+/** A short lived lightning bolt between two points, drawn as a jagged glowing line. */
+type Arc = { points: Array<{ x: number; y: number }>; t: number; life: number };
 type Swing = { t: number; dur: number; angle: number; profile: HandProfile; hit: Set<number> };
 type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
@@ -57,6 +59,7 @@ export class Game {
   enemies: Enemy[] = [];
   props: Prop[] = [];
   shots: Shot[] = [];
+  arcs: Arc[] = [];
   drops: Drop[] = [];
   coins: Coin[] = [];
   upgrades: Upgrade[] = [];
@@ -112,6 +115,7 @@ export class Game {
     this.enemies = [];
     this.props = [];
     this.shots = [];
+    this.arcs = [];
     this.drops = [];
     this.coins = [];
     this.upgrades = [];
@@ -344,11 +348,12 @@ export class Game {
       return;
     }
     if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.useCd = 0.6; return; }
-    const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : profile.elements.includes('ice') ? 'ice' : profile.elements.includes('fire') ? 'fire' : 'magic';
+    const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : profile.elements.includes('shock') ? 'shock' : profile.elements.includes('ice') ? 'ice' : profile.elements.includes('fire') ? 'fire' : 'magic';
     const ox = p.x + Math.cos(p.aim) * 10, oy = p.y - 10 + Math.sin(p.aim) * 10;
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
     this.recoil = 0.12;
-    this.effects.emit(ox, oy, 4, { colors: kind === 'ice' ? ['#ffffff', '#7ff3ff'] : kind === 'arrow' ? ['#ffffff', '#c9cfdd'] : ['#fff2a8', '#ff8a3d'], speed: 20, max: 0.3 });
+    this.effects.emit(ox, oy, kind === 'shock' ? 8 : 4, { colors: shotColors(kind), speed: kind === 'shock' ? 45 : 20, max: 0.3 });
+    if (kind === 'shock') this.arcs.push({ points: jagged(ox, oy, ox + Math.cos(p.aim) * 14, oy + Math.sin(p.aim) * 14, 3), t: 0, life: 0.08 });
   }
 
   private drink(item: Item): void {
@@ -380,7 +385,7 @@ export class Game {
       s.life -= dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      if (s.kind !== 'arrow' && Math.random() < 0.8) this.effects.emit(s.x, s.y, 1, { colors: s.kind === 'ice' ? ['#ffffff', '#7ff3ff', '#2c8fbf'] : s.kind === 'fire' ? ['#fff2a8', '#ff8a3d', '#d0394a'] : ['#ffffff', '#b78aff'], speed: 8, max: 0.35 });
+      if (s.kind !== 'arrow' && Math.random() < 0.8) this.effects.emit(s.x, s.y, s.kind === 'shock' ? 2 : 1, { colors: shotColors(s.kind), speed: s.kind === 'shock' ? 24 : 8, max: s.kind === 'shock' ? 0.2 : 0.35 });
       if (!isWalkable(this.dungeon, Math.floor(s.x / T), Math.floor((s.y + 4) / T))) {
         s.life = 0;
         this.effects.emit(s.x, s.y, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 });
@@ -391,12 +396,31 @@ export class Game {
         if (Math.hypot(e.x - s.x, e.y - 6 - s.y) < e.def.radius + 3) {
           s.hit.add(e.id);
           this.hitEnemy(e, s.profile, Math.atan2(s.vy, s.vx));
+          if (s.kind === 'shock') this.chainLightning(e, s.profile);
           s.life = 0;
           break;
         }
       }
     }
     this.shots = this.shots.filter((s) => s.life > 0);
+    for (const a of this.arcs) a.t += dt;
+    this.arcs = this.arcs.filter((a) => a.t < a.life);
+  }
+
+  /** A lightning hit jumps on to the nearest enemies with weaker bolts. */
+  private chainLightning(first: Enemy, profile: HandProfile): void {
+    const alive = this.enemies.filter((e) => e.alive || e === first);
+    const chain = chainTargets({ id: first.id, x: first.x, y: first.y - 6 }, alive.map((e) => ({ id: e.id, x: e.x, y: e.y - 6 })));
+    let from = { x: first.x, y: first.y - 8 };
+    chain.forEach((target, i) => {
+      const e = alive.find((en) => en.id === target.id)!;
+      const to = { x: e.x, y: e.y - 8 };
+      this.arcs.push({ points: jagged(from.x, from.y, to.x, to.y, 7), t: 0, life: 0.22 + i * 0.05 });
+      this.effects.emit(to.x, to.y, 10, { colors: shotColors('shock'), speed: 55, max: 0.35 });
+      if (e.alive) this.hitEnemy(e, chainProfile(profile, i + 1), Math.atan2(to.y - from.y, to.x - from.x));
+      from = to;
+    });
+    this.effects.addShake(chain.length ? 2 : 1);
   }
 
   private hitEnemy(e: Enemy, profile: HandProfile, angle: number): void {
@@ -408,7 +432,7 @@ export class Game {
     const kb = profile.knockback * (e.def.boss ? 0.25 : 1);
     e.vx += Math.cos(angle) * kb;
     e.vy += Math.sin(angle) * kb;
-    if (e.state === 'windup' && !e.def.boss && profile.knockback >= 90) { e.state = 'recover'; e.stateT = 0.4; }
+    if (e.state === 'windup' && !e.def.boss && interruptsWindup(profile)) { e.state = 'recover'; e.stateT = 0.4; }
     this.effects.emit(e.x, e.y - 8, hit.crit ? 16 : 8, { colors: hit.crit ? ['#ffffff', '#ffd166', '#ff8a3d'] : e.def.id === 'slime' ? ['#ffffff', '#c4ffcc', '#6be07a'] : ['#ffffff', '#ffb347'], speed: hit.crit ? 70 : 45 });
     this.effects.text(e.x + (Math.random() - 0.5) * 10, e.y - 24, hit.crit ? `${hit.damage}!` : `${hit.damage}`, hit.crit ? '#ffd166' : '#ffffff');
     this.effects.addShake(hit.crit ? 2.5 : 1);
@@ -418,7 +442,7 @@ export class Game {
   }
 
   private elementBurst(x: number, y: number, el: Element): void {
-    const colors = el === 'fire' ? ['#fff2a8', '#ff8a3d', '#d0394a'] : el === 'ice' ? ['#ffffff', '#7ff3ff', '#5bb8ff'] : el === 'poison' ? ['#e0ffd0', '#9bff5c', '#3f8a1f'] : ['#ffffff', '#ffd166'];
+    const colors = el === 'shock' ? shotColors('shock') : el === 'fire' ? ['#fff2a8', '#ff8a3d', '#d0394a'] : el === 'ice' ? ['#ffffff', '#7ff3ff', '#5bb8ff'] : el === 'poison' ? ['#e0ffd0', '#9bff5c', '#3f8a1f'] : ['#ffffff', '#ffd166'];
     this.effects.emit(x, y, 8, { colors, speed: 30, gravity: el === 'fire' ? -40 : 0, max: 0.6 });
   }
 
@@ -712,6 +736,8 @@ export class Game {
     for (const coin of this.coins) drawSprite(c, art('coin'), coin.x - cam.x, coin.y - cam.y + 4, this.time * 10);
 
     const lights: Light[] = [{ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 120, color: '#ffe3b0', strength: 0.6 }];
+    const held = this.activeItem();
+    if (held && defOf(held).element === 'shock') lights.push({ x: p.x + Math.cos(p.aim) * 6 - cam.x, y: p.y - 26 - cam.y, radius: 26, color: '#bfe9ff', strength: 0.9, flicker: 0.35 });
     const shine = bestShine(wornArmor(this.backpack));
     if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
     for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: '#ff8a3d', strength: 1.1, flicker: 0.3 });
@@ -722,13 +748,18 @@ export class Game {
     }
     for (const u of this.upgrades) lights.push({ x: u.x - cam.x, y: u.y - u.z - 8 - cam.y, radius: 34, color: '#ffd166', strength: 1.2, flicker: 0.2 });
     for (const dr of this.drops) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: 26, color: bestTierColor(dr.items), strength: 1, flicker: 0.2 });
-    for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: 34, color: s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2 });
+    for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: s.kind === 'shock' ? 44 : 34, color: s.kind === 'shock' ? '#bfe9ff' : s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2, flicker: s.kind === 'shock' ? 0.5 : 0 });
+    for (const a of this.arcs) {
+      const end = a.points[a.points.length - 1];
+      lights.push({ x: end.x - cam.x, y: end.y - cam.y, radius: 56, color: '#bfe9ff', strength: 1.2 * (1 - a.t / a.life), flicker: 0.4 });
+    }
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.def.id === 'slime') lights.push({ x: e.x - cam.x, y: e.y - 6 - cam.y, radius: 20, color: '#6be07a', strength: 0.6 });
       if (e.status.burn > 0) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, radius: 26, color: '#ff8a3d', strength: 0.9, flicker: 0.3 });
     }
     this.lighting.render(c, lights, this.time, 0.86);
+    this.drawArcs(cam);
     this.effects.drawParticles(c, cam.x, cam.y);
     this.effects.drawTexts(c, cam.x, cam.y);
     if (this.scene === 'explore') {
@@ -813,6 +844,8 @@ export class Game {
       c.rotate(tilt);
       drawSpriteTinted(c, name, 0, 0, color, tint);
       c.restore();
+      // the lightning crystal crackles with small sparks
+      if (def.element === 'shock' && Math.random() < 0.18) this.effects.emit(p.x + Math.cos(p.aim) * 6, p.y - 26, 1, { colors: shotColors('shock'), speed: 18, max: 0.25 });
       return;
     }
     // melee: handle in the hand, blade pointing outwards; swings sweep through the arc
@@ -879,10 +912,51 @@ export class Game {
       c.restore();
       return;
     }
+    if (s.kind === 'shock') {
+      // a crackling bolt: a short jagged streak behind a white hot head, redrawn every frame
+      const tail = jagged(x - Math.cos(a) * 14, y - Math.sin(a) * 14, x, y, 3);
+      this.strokeBolt(tail, 1);
+      c.fillStyle = '#fff27a';
+      c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+      c.fillStyle = '#ffffff';
+      c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+      return;
+    }
     c.fillStyle = s.kind === 'ice' ? '#bff8ff' : s.kind === 'fire' ? '#ffb347' : '#e0c8ff';
     c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
     c.fillStyle = '#ffffff';
     c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+  }
+
+  /** Lightning bolts glow on top of the darkness and flicker out. */
+  private drawArcs(cam: { x: number; y: number }): void {
+    for (const a of this.arcs) {
+      const k = 1 - a.t / a.life;
+      // re-jag the bolt now and then so it crackles
+      if (Math.random() < 0.35 && a.points.length > 2) {
+        const s = a.points[0], e = a.points[a.points.length - 1];
+        a.points = jagged(s.x, s.y, e.x, e.y, a.points.length - 1);
+      }
+      this.strokeBolt(a.points.map((pt) => ({ x: pt.x - cam.x, y: pt.y - cam.y })), k);
+    }
+  }
+
+  private strokeBolt(points: Array<{ x: number; y: number }>, alpha: number): void {
+    const c = this.ctx;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const layers: Array<[string, number]> = [['rgba(80,150,255,0.35)', 5], ['rgba(127,243,255,0.7)', 2.5], ['rgba(255,255,255,1)', 1]];
+    for (const [color, width] of layers) {
+      c.globalAlpha = alpha;
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      points.forEach((pt, i) => (i ? c.lineTo(Math.round(pt.x), Math.round(pt.y)) : c.moveTo(Math.round(pt.x), Math.round(pt.y))));
+      c.stroke();
+    }
+    c.restore();
   }
 
   private drawDrop(dr: Drop, x: number, y: number): void {
@@ -1342,8 +1416,29 @@ function hash(x: number, y: number): number {
   return Math.abs(h ^ (h >>> 16));
 }
 
+function shotColors(kind: Shot['kind']): string[] {
+  if (kind === 'shock') return ['#ffffff', '#fff27a', '#7ff3ff', '#5b8cff'];
+  if (kind === 'ice') return ['#ffffff', '#7ff3ff', '#2c8fbf'];
+  if (kind === 'fire') return ['#fff2a8', '#ff8a3d', '#d0394a'];
+  if (kind === 'arrow') return ['#ffffff', '#c9cfdd'];
+  return ['#ffffff', '#b78aff'];
+}
+
+/** Points of a zigzag line from (x1, y1) to (x2, y2): visual only, so Math.random is fine here. */
+function jagged(x1: number, y1: number, x2: number, y2: number, segments: number): Array<{ x: number; y: number }> {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+  const points = [{ x: x1, y: y1 }];
+  for (let i = 1; i < segments; i++) {
+    const k = i / segments, off = (Math.random() - 0.5) * Math.min(10, len * 0.3);
+    points.push({ x: x1 + (x2 - x1) * k + nx * off, y: y1 + (y2 - y1) * k + ny * off });
+  }
+  points.push({ x: x2, y: y2 });
+  return points;
+}
+
 function elementColor(element: string): string {
-  return element === 'fire' ? '#ff8a3d' : element === 'ice' ? '#7ff3ff' : element === 'poison' ? '#9bff5c' : '#ffd166';
+  return element === 'shock' ? '#fff27a' : element === 'fire' ? '#ff8a3d' : element === 'ice' ? '#7ff3ff' : element === 'poison' ? '#9bff5c' : '#ffd166';
 }
 
 /** The brightest gold or diamond piece the player wears, if any. */

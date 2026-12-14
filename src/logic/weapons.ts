@@ -41,7 +41,7 @@ export function handProfile(backpack: Backpack, item: Item | undefined): HandPro
   const damage = Math.round((def.damage ?? 0) * multiplier);
   if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], damage, elements, critChance };
   if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, cooldown: def.cooldown ?? 0.6, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, elements, critChance };
-  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: def.cooldown ?? 0.9, reach: 0, arc: 0, knockback: 30, projectileSpeed: 150, elements, critChance };
+  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: def.cooldown ?? 0.9, reach: 0, arc: 0, knockback: 30, projectileSpeed: def.element === 'shock' ? 300 : 150, elements, critChance };
   if (def.kind === 'armor' && def.id === 'shield') return { ...FISTS, style: 'block', damage: 0, cooldown: 0, reach: 0, arc: 140, knockback: 0, elements: [], critChance: 0 };
   if (def.kind === 'potion') return { ...FISTS, style: 'drink', damage: 0, cooldown: 0.5, reach: 0, arc: 0, knockback: 0, elements: [], critChance: 0 };
   return { ...FISTS, style: 'none', damage: 0 };
@@ -132,4 +132,41 @@ export function applyElements(status: Status, elements: Element[]): Status {
 /** Damage per second from burning and poison. */
 export function statusDps(status: Status): number {
   return (status.burn > 0 ? 2 : 0) + status.poison;
+}
+
+/** Lightning: how often a shock hit jumps on, how far a jump reaches and how much damage each jump keeps. */
+export const CHAIN = { jumps: 2, range: 64, falloff: 0.6 };
+
+export type ChainTarget = { id: number; x: number; y: number };
+
+/**
+ * Order in which a lightning hit jumps from the first target to nearby enemies:
+ * always to the nearest enemy that was not hit yet, within range of the last one.
+ */
+export function chainTargets(first: ChainTarget, others: ChainTarget[], jumps = CHAIN.jumps, range = CHAIN.range): ChainTarget[] {
+  const chain: ChainTarget[] = [];
+  const left = others.filter((o) => o.id !== first.id);
+  let from = first;
+  while (chain.length < jumps) {
+    let best = -1, bestDist = range;
+    left.forEach((o, i) => {
+      const dist = Math.hypot(o.x - from.x, o.y - from.y);
+      if (dist <= bestDist) { best = i; bestDist = dist; }
+    });
+    if (best < 0) break;
+    from = left.splice(best, 1)[0];
+    chain.push(from);
+  }
+  return chain;
+}
+
+/** The profile of the n-th jump (1, 2, ...): less damage and no knockback, but it still shocks. */
+export function chainProfile(profile: HandProfile, jump: number): HandProfile {
+  const damage = Math.max(1, Math.round(profile.damage * Math.pow(CHAIN.falloff, jump)));
+  return { ...profile, damage, knockback: 0 };
+}
+
+/** Heavy blows and lightning interrupt a normal enemy that is winding up an attack. */
+export function interruptsWindup(profile: HandProfile): boolean {
+  return profile.knockback >= 90 || profile.elements.includes('shock');
 }
