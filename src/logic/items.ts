@@ -13,6 +13,8 @@ export type ItemDef = {
   size: ItemSize;
   shape: ShapeName;
   sprite: string;
+  /** Bows only: the sprite with the string pulled back, shown while the next arrow is ready. */
+  drawnSprite?: string;
   damage?: number;
   cooldown?: number;
   defense?: number;
@@ -40,7 +42,8 @@ export const ITEMS: Record<string, ItemDef> = {
   axe: { id: 'axe', name: 'Axt', kind: 'melee', size: 'large', shape: 'L', sprite: 'weapon_axe', damage: 12, cooldown: 2, description: 'Langsam, aber hart.' },
   hammer: { id: 'hammer', name: 'Kriegshammer', kind: 'melee', size: 'large', shape: 'T', sprite: 'weapon_big_hammer', damage: 18, cooldown: 2.8, description: 'Zerschmettert alles.' },
   spear: { id: 'spear', name: 'Speer', kind: 'melee', size: 'large', shape: 'I', sprite: 'weapon_spear', damage: 10, cooldown: 1.6, description: 'Lang und unhandlich.' },
-  bow: { id: 'bow', name: 'Bogen', kind: 'ranged', size: 'large', shape: 'J', sprite: 'weapon_bow', damage: 9, cooldown: 1.2, description: 'Braucht Pfeile im Rucksack.' },
+  bow: { id: 'bow', name: 'Bogen', kind: 'ranged', size: 'large', shape: 'J', sprite: 'weapon_bow', drawnSprite: 'weapon_bow_2', damage: 9, cooldown: 1.2, description: 'Braucht Pfeile im Rucksack.' },
+  longbow: { id: 'longbow', name: 'Langbogen', kind: 'ranged', size: 'large', shape: 'I', sprite: 'weapon_longbow', drawnSprite: 'weapon_longbow_drawn', damage: 13, cooldown: 1.7, description: 'Langsam, aber Pfeile durchschlagen Gegner.' },
   fireStaff: { id: 'fireStaff', name: 'Feuerstab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_red_magic_staff', damage: 6, cooldown: 1.5, element: 'fire', description: 'Setzt Gegner in Brand.' },
   frostStaff: { id: 'frostStaff', name: 'Froststab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_green_magic_staff', damage: 7, cooldown: 1.3, element: 'ice', description: 'Verlangsamt Gegner.' },
   lightningStaff: { id: 'lightningStaff', name: 'Blitzstab', kind: 'magic', size: 'large', shape: 'I', sprite: 'weapon_lightning_staff', damage: 6, cooldown: 1.1, element: 'shock', description: 'Blitze springen auf nahe Gegner über.' },
