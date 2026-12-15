@@ -2,6 +2,18 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-15 – Day 5: longbow with piercing arrows
+
+- Issue #5 asks for more ranged and magic weapons. Today: the longbow, the second of three.
+- It shoots slower than the bow (every 1.7s instead of 1.2s) but harder (13 damage instead of 9) and its arrows fly faster. Each arrow pierces up to two enemies after the first one; every pierced enemy takes 75% of the damage and knockback of the one before. So it rewards lining up enemies in a corridor.
+- Look and feel: a handmade pixel art longbow (tall yew limbs, golden tips, green grip wrap) that fills four backpack cells. Its arrows leave a bright golden streak with sparkles and light up the dark room, and they burst into splinters when they fly through an enemy.
+- Both bows are now animated: when the next arrow is almost ready the string is pulled back with the arrow nocked, after the shot the bow relaxes. The normal bow uses `weapon_bow_2` from the tileset for this, the longbow has its own drawn frame.
+- The tooltip shows how many enemies the arrows pierce. The longbow drops from chests (half as often as the bow) and from the boss.
+- New unit tests: the longbow is slower but harder than the bow, the pierce limit, weaker pierced hits with at least 1 damage, and the balance budgets for the slime and the boss.
+- Still missing from issue #5: throwing axes.
+
+Metrics: no warnings before and after. New row: longbow kills a slime in 4.9s (budget 6s) and the boss in 27.5s, single target only, pierced enemies come on top. Other weapons and dungeon numbers unchanged. JavaScript bundle 25.3 kB → 25.9 kB gzip.
+
 ## 2026-12-14 – Day 4: lightning staff
 
 - Issue #5 asks for three new weapons. Today: the lightning staff, the first of them.

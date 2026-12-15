@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Backpack } from '../src/logic/backpack';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
-import { createItem } from '../src/logic/items';
+import { createItem, ITEMS } from '../src/logic/items';
 import { createRng } from '../src/logic/rng';
-import { angleDiff, applyElements, armorValue, arrowCount, CHAIN, chainProfile, chainTargets, interruptsWindup, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
+import { angleDiff, applyElements, armorValue, arrowCount, CHAIN, chainProfile, chainTargets, interruptsWindup, damageToPlayer, handProfile, meleeHits, PIERCE_FALLOFF, pierceProfile, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
 
 describe('hand profiles', () => {
   it('fights with fists when the hand is empty', () => {
@@ -108,30 +108,30 @@ describe('arrows and statuses', () => {
   });
 });
 
-describe('weapon balance (issue #2)', () => {
-  /** Average seconds to kill a floor 1 enemy when every attack hits, like scripts/metrics.ts. */
-  function secondsToKill(weapon: string, enemy: EnemyId): number {
-    const stats = scaleEnemy(ENEMIES[enemy], 1);
-    const bag = new Backpack();
-    const item = createItem(weapon);
-    bag.place(item, 0, 0);
-    const profile = handProfile(bag, item);
-    let total = 0;
-    for (let seed = 1; seed <= 100; seed++) {
-      const rng = createRng(seed);
-      let hp = stats.hp, t = 0, tick = 0, status = { burn: 0, poison: 0, slow: 0 };
-      while (hp > 0) {
-        hp -= rollHit(profile, stats.armor, rng).damage;
-        status = applyElements(status, profile.elements);
-        t += profile.cooldown;
-        tick += profile.cooldown;
-        while (tick >= 1) { tick -= 1; hp -= statusDps(status); status.burn = Math.max(0, status.burn - 1); }
-      }
-      total += t;
+/** Average seconds to kill a floor 1 enemy when every attack hits, like scripts/metrics.ts. */
+function secondsToKill(weapon: string, enemy: EnemyId): number {
+  const stats = scaleEnemy(ENEMIES[enemy], 1);
+  const bag = new Backpack();
+  const item = createItem(weapon);
+  bag.place(item, 0, 0);
+  const profile = handProfile(bag, item);
+  let total = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const rng = createRng(seed);
+    let hp = stats.hp, t = 0, tick = 0, status = { burn: 0, poison: 0, slow: 0 };
+    while (hp > 0) {
+      hp -= rollHit(profile, stats.armor, rng).damage;
+      status = applyElements(status, profile.elements);
+      t += profile.cooldown;
+      tick += profile.cooldown;
+      while (tick >= 1) { tick -= 1; hp -= statusDps(status); status.burn = Math.max(0, status.burn - 1); }
     }
-    return total / 100;
+    total += t;
   }
+  return total / 100;
+}
 
+describe('weapon balance (issue #2)', () => {
   it('the frost staff kills a slime within the 6 second budget for magic', () => {
     expect(secondsToKill('frostStaff', 'slime')).toBeLessThanOrEqual(6);
   });
@@ -199,5 +199,45 @@ describe('lightning staff (issue #5)', () => {
     expect(interruptsWindup(handProfile(bag, createItem('lightningStaff')))).toBe(true);
     expect(interruptsWindup(handProfile(bag, createItem('hammer')))).toBe(true);
     expect(interruptsWindup(handProfile(bag, createItem('dagger')))).toBe(false);
+  });
+});
+
+describe('longbow (issue #5)', () => {
+  const bag = new Backpack();
+  const bow = handProfile(bag, createItem('bow'));
+  const longbow = handProfile(bag, createItem('longbow'));
+
+  it('shoots slower but harder and faster arrows than the bow', () => {
+    expect(longbow.style).toBe('shoot');
+    expect(longbow.cooldown).toBeGreaterThan(bow.cooldown);
+    expect(longbow.damage).toBeGreaterThan(bow.damage);
+    expect(longbow.projectileSpeed).toBeGreaterThan(bow.projectileSpeed);
+  });
+
+  it('pierces two enemies, the normal bow none', () => {
+    expect(bow.pierce).toBe(0);
+    expect(longbow.pierce).toBe(2);
+    expect(pierceProfile(bow, 0)).toBe(bow);
+    expect(pierceProfile(bow, 1)).toBeNull();
+    expect(pierceProfile(longbow, 2)).not.toBeNull();
+    expect(pierceProfile(longbow, 3)).toBeNull();
+  });
+
+  it('every pierced enemy takes less damage and knockback, but at least 1 damage', () => {
+    const one = pierceProfile(longbow, 1)!, two = pierceProfile(longbow, 2)!;
+    expect(one.damage).toBe(Math.round(longbow.damage * PIERCE_FALLOFF));
+    expect(two.damage).toBeLessThan(one.damage);
+    expect(two.knockback).toBeLessThan(one.knockback);
+    expect(pierceProfile({ ...longbow, damage: 1 }, 2)!.damage).toBe(1);
+  });
+
+  it('stays inside the balance budgets', () => {
+    expect(secondsToKill('longbow', 'slime')).toBeLessThanOrEqual(6);
+    expect(secondsToKill('longbow', 'orc')).toBeGreaterThanOrEqual(12);
+  });
+
+  it('both bows have a drawn sprite with the string pulled back', () => {
+    expect(ITEMS.bow.drawnSprite).toBe('weapon_bow_2');
+    expect(ITEMS.longbow.drawnSprite).toBeDefined();
   });
 });

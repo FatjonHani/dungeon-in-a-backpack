@@ -5,7 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, t
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
+import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
 import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
@@ -385,6 +385,7 @@ export class Game {
       s.life -= dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
+      if (s.kind === 'arrow' && s.profile.pierce > 0 && Math.random() < 0.5) this.effects.emit(s.x, s.y, 1, { colors: ['#ffffff', '#fff3b0'], speed: 6, max: 0.25 });
       if (s.kind !== 'arrow' && Math.random() < 0.8) this.effects.emit(s.x, s.y, s.kind === 'shock' ? 2 : 1, { colors: shotColors(s.kind), speed: s.kind === 'shock' ? 24 : 8, max: s.kind === 'shock' ? 0.2 : 0.35 });
       if (!isWalkable(this.dungeon, Math.floor(s.x / T), Math.floor((s.y + 4) / T))) {
         s.life = 0;
@@ -394,9 +395,15 @@ export class Game {
       for (const e of this.enemies) {
         if (!e.alive || s.hit.has(e.id)) continue;
         if (Math.hypot(e.x - s.x, e.y - 6 - s.y) < e.def.radius + 3) {
+          const profile = pierceProfile(s.profile, s.hit.size) ?? s.profile;
           s.hit.add(e.id);
-          this.hitEnemy(e, s.profile, Math.atan2(s.vy, s.vx));
+          this.hitEnemy(e, profile, Math.atan2(s.vy, s.vx));
           if (s.kind === 'shock') this.chainLightning(e, s.profile);
+          if (pierceProfile(s.profile, s.hit.size)) {
+            // the arrow flies on through the enemy with a burst of splinters
+            this.effects.emit(e.x, e.y - 8, 10, { colors: ['#ffffff', '#fff3b0', '#ffd166'], speed: 60, max: 0.3 });
+            continue;
+          }
           s.life = 0;
           break;
         }
@@ -748,6 +755,7 @@ export class Game {
     }
     for (const u of this.upgrades) lights.push({ x: u.x - cam.x, y: u.y - u.z - 8 - cam.y, radius: 34, color: '#ffd166', strength: 1.2, flicker: 0.2 });
     for (const dr of this.drops) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: 26, color: bestTierColor(dr.items), strength: 1, flicker: 0.2 });
+    for (const s of this.shots) if (s.kind === 'arrow' && s.profile.pierce > 0) lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: 26, color: '#fff3b0', strength: 0.8, flicker: 0 });
     for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: s.kind === 'shock' ? 44 : 34, color: s.kind === 'shock' ? '#bfe9ff' : s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2, flicker: s.kind === 'shock' ? 0.5 : 0 });
     for (const a of this.arcs) {
       const end = a.points[a.points.length - 1];
@@ -816,7 +824,6 @@ export class Game {
     const tint = item.tier === 'iron' ? 0 : 0.4;
     const color = TIERS[item.tier].color;
     const name = art(def.sprite);
-    const size = spriteSize(name);
     const px = x, py = y - 8;
     if (def.id === 'shield') {
       const d = p.blocking ? 7 : 3;
@@ -829,12 +836,25 @@ export class Game {
     }
     c.save();
     if (def.kind === 'ranged') {
-      // the bow faces the target, string towards the player, with a little recoil after a shot
+      // the bow faces the target, string towards the player, with a little recoil after a shot.
+      // Once the next arrow is almost ready the string is pulled back with the arrow nocked.
+      const profile = handProfile(this.backpack, item);
+      const drawn = !!def.drawnSprite && this.useCd < profile.cooldown * 0.45 && arrowCount(this.backpack) > 0;
+      const bow = drawn ? art(def.drawnSprite!) : name;
+      const bowSize = spriteSize(bow);
       const d = 7 - this.recoil * 30;
       c.translate(Math.round(px + Math.cos(p.aim) * d), Math.round(py + Math.sin(p.aim) * d));
       c.rotate(p.aim);
-      drawSpriteTinted(c, name, 0, size.h / 2, color, tint);
+      drawSpriteTinted(c, bow, 0, bowSize.h / 2, color, tint);
+      if (drawn) {
+        c.save();
+        c.translate(Math.round(-bowSize.w / 2 + 10), 0);
+        c.rotate(Math.PI / 2);
+        drawSprite(c, 'weapon_arrow', 0, 10, 0);
+        c.restore();
+      }
       c.restore();
+      if (drawn && profile.pierce > 0 && Math.random() < 0.12) this.effects.emit(p.x + Math.cos(p.aim) * 16, p.y - 8 + Math.sin(p.aim) * 16, 1, { colors: ['#ffffff', '#fff3b0'], speed: 10, max: 0.3 });
       return;
     }
     if (def.kind === 'magic') {
@@ -905,6 +925,20 @@ export class Game {
     const c = this.ctx;
     const a = Math.atan2(s.vy, s.vx);
     if (s.kind === 'arrow') {
+      if (s.profile.pierce > 0) {
+        // a longbow arrow leaves a bright streak in the air
+        c.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 3; i++) {
+          c.strokeStyle = `rgba(255,243,176,${0.5 - i * 0.15})`;
+          c.lineWidth = 3 - i;
+          c.beginPath();
+          c.moveTo(x - Math.cos(a) * (8 + i * 6), y - Math.sin(a) * (8 + i * 6));
+          c.lineTo(x - Math.cos(a) * 26, y - Math.sin(a) * 26);
+          c.stroke();
+        }
+        c.globalCompositeOperation = 'source-over';
+        c.lineWidth = 1;
+      }
       c.save();
       c.translate(Math.round(x), Math.round(y));
       c.rotate(a + Math.PI / 2);
@@ -1348,6 +1382,7 @@ export class Game {
     const profile = handProfile(this.backpack, item);
     if (def.damage) lines.push([`Schaden ${profile.damage}  alle ${profile.cooldown}s`, '#ffb3a0']);
     if (profile.style === 'swing' || profile.style === 'thrust') lines.push([`Reichweite ${profile.reach}  Rückstoß ${profile.knockback}`, '#c9cfdd']);
+    if (profile.pierce > 0) lines.push([`Pfeile durchschlagen ${profile.pierce} Gegner`, '#fff3b0']);
     if (def.defense) lines.push([`Rüstung +${Math.round(def.defense * TIERS[item.tier].multiplier)}`, '#a0c8ff']);
     if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
