@@ -2,6 +2,18 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-16 – Day 6: neon title screen (premium look part 1)
+
+- Issue #26 is first in the core list. Today: part 1, the title screen. Before it was plain yellow and cyan text on a torch lit floor.
+- The title is now made of neon ruin letters in the bundled pixel font Press Start 2P: "DUNGEON" in crystal blue, "in a" in toxic green, "BACKPACK" in ruby red. Every letter is built pixel by pixel from the font: a light gradient from top to bottom, a bright top edge, a shadow edge, 3 pixels of stone depth below, a dark outline, chipped corners and thin dark cracks like an old ruin.
+- Animation: the neon glow around every letter pulses slowly, one letter in each word is a broken tube that stutters every few seconds, a light sweep runs over the words, small star glints sparkle on the letters and the whole title floats gently.
+- The room around it: glowing crystal clusters in crystal blue and ruby red grow out of the floor corners, small toxic green crystals sit at the foot of the wall, blue and red banners, torches. Fairy dust in all neon colors drifts and twinkles through the light, embers rise from the crystals and torches, a vignette darkens the edges, and the knight and the slime now stand on soft shadows. The menu line pulses with moving arrows instead of blinking on and off.
+- The pixel work for letters and crystals lives in `src/render/neon.ts` as pure functions, so it is tested without a browser, and the crystal drawing and colors can be reused for the neon light in the dungeon (part 2). The letters are rendered once and cached, so a frame only draws finished images.
+- New unit tests: steady and broken letter flicker, reproducible cracks inside the area, the letter styling (top edge, depth, outline, transparency) and that chips and cracks only touch letter pixels.
+- Still missing from issue #26: part 2 (neon light in the dungeon), part 3 (glitter and loot particles), part 4 (depth) and part 5 (UI polish, later).
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 25.9 kB → 29.3 kB gzip.
+
 ## 2026-12-15 – Day 5: longbow with piercing arrows
 
 - Issue #5 asks for more ranged and magic weapons. Today: the longbow, the second of three.

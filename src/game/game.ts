@@ -10,6 +10,7 @@ import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
+import { TitleScreen } from './title';
 
 export const W = 384;
 export const H = 216;
@@ -68,6 +69,7 @@ export class Game {
   bossIntro = 0;
   effects = new Effects();
   lighting = new Lighting(W, H);
+  title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
   invMode: InventoryMode = 'bag';
   list: Item[] = [];
@@ -214,7 +216,7 @@ export class Game {
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
     switch (this.scene) {
-      case 'title': this.updateTitle(); break;
+      case 'title': this.title.update(dt); this.updateTitle(); break;
       case 'explore': this.updateExplore(dt); break;
       case 'inventory': this.updateInventory(); break;
       case 'map': if (this.input.wasPressed('m', 'escape', 'tab')) this.scene = 'explore'; break;
@@ -246,20 +248,7 @@ export class Game {
   }
 
   private renderTitle(): void {
-    const c = this.ctx;
-    for (let y = 0; y < H; y += T) for (let x = 0; x < W; x += T) drawSprite(c, y < 64 ? 'wall_mid' : FLOOR_TILES[(x * 7 + y * 3) % 10 < 7 ? 0 : 1], x + 8, y + 16);
-    const torches = [{ x: 64, y: 56 }, { x: W - 64, y: 56 }];
-    for (const t of torches) { this.drawTorch(t.x, t.y); if (Math.random() < 0.3) this.effects.emit(t.x, t.y - 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 }); }
-    this.lighting.render(c, [...torches.map((t) => ({ x: t.x, y: t.y, radius: 120, color: '#ff8a3d', strength: 1.2, flicker: 0.35 })), { x: W / 2, y: 140, radius: 70, color: '#7ff3ff', strength: 0.8 }], this.time, 0.9);
-    this.effects.drawParticles(c);
-    const bob = Math.sin(this.time * 2) * 2;
-    this.text('DUNGEON', W / 2, 78 + bob, '#ffd166', 'center', 16);
-    this.text('in a', W / 2, 96 + bob, '#c9cfdd', 'center');
-    this.text('BACKPACK', W / 2, 118 + bob, '#7ff3ff', 'center', 16);
-    drawSprite(c, art('heroIdle'), W / 2 - 30, 172, this.time * 6, false, 2);
-    drawSprite(c, art('slimeIdle'), W / 2 + 30, 172, this.time * 6, true, 2);
-    if (Math.floor(this.time * 2) % 2 === 0) this.text('ENTER  Neues Spiel', W / 2, 192, '#ffffff', 'center');
-    if (this.hasSave) this.text('C  Weiterspielen', W / 2, 206, '#a9b0c8', 'center');
+    this.title.render(this.ctx, this.lighting, this.time, this.hasSave, (x, y) => this.drawTorch(x, y));
   }
 
   // ---------------------------------------------------------------- explore
