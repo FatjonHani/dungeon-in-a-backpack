@@ -15,7 +15,11 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 
 ## Daily routine
 
-1. Read the open issues of the repository. Issues with the label `wichtig` come first, then the oldest one. If there are no issues, pick the top unchecked entry of `BACKLOG.md`.
+1. Read the open issues of the repository and pick one in this order:
+   1. An issue with the label `wichtig` (the oldest one if there are several).
+   2. Otherwise the first open issue in the priority list below. If a feature is split over several days, keep working on it until it is finished before starting the next one.
+   3. Otherwise the oldest open issue.
+   4. If there are no issues, the top unchecked entry of `BACKLOG.md`.
 2. Run `npm ci`, `npm test`, `npm run build` and `npm run metrics`. Read `metrics-out/report.md`.
 3. Choose **one** task:
    - If the report has warnings, fix the most important warning unless an issue labelled `wichtig` is open.
@@ -24,6 +28,26 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 5. Verify: all tests pass, `npm run build` works, `npm run metrics` shows no new warnings. Add or update unit tests in `tests/` for every rule you change in `src/logic`.
 6. Add an entry at the top of `DEVLOG.md`: date, what you did, why, and the metric numbers before and after if they changed.
 7. Create a branch named `agent/YYYY-MM-DD-short-name`, commit, push and open a pull request. Put `Closes #<issue>` in the description if you worked on an issue. Turn on auto merge (squash). The pipeline merges it when all checks are green.
+
+## Priority
+
+The owner's rule: **big changes that you can see and that change the game the most come first.** Small additions like one more weapon can be added later at any time. Open issues in this order:
+
+1. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
+2. #23 Status effects clearly visible on enemies
+3. #13 Armor window with four slots like Minecraft
+4. #17 Better fight animations
+5. #15 Harder enemies and scaling per floor
+6. #24 Elemental weaknesses and resistances per enemy type
+7. #8 Orcs as bosses
+8. #7 More undead enemies
+9. #10 Minimap in the corner
+10. #9 Plague doctor trader at checkpoints
+11. #14 Mana bar for magic
+12. #6 Materials must look different
+13. #5 More weapon types (throwing axes still missing)
+
+When the owner opens a new issue, sort it into this list by the same rule in the same pull request where you work on the next task.
 
 ## Rules
 
