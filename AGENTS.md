@@ -36,19 +36,20 @@ The owner's rule: **big changes that you can see and that change the game the mo
 1. #26 Premium look: neon glow (crystal blue, ruby red, toxic green), glitter, depth and a new title screen
 2. #28 One start room with the storage chest, campfires instead of storage in the dungeon
 3. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
-4. #23 Status effects clearly visible on enemies
-5. #13 Armor window with four slots like Minecraft
-6. #29 Crafting with monster materials and a workbench (needs #28 and #13)
-7. #17 Better fight animations
-8. #15 Harder enemies and scaling per floor
-9. #24 Elemental weaknesses and resistances per enemy type
-10. #8 Orcs as bosses
-11. #7 More undead enemies
-12. #10 Minimap in the corner
-13. #9 Plague doctor trader at checkpoints
-14. #14 Mana bar for magic
-15. #6 Materials must look different
-16. #5 More weapon types (throwing axes still missing)
+4. #31 Loot rarity with colors (common, rare, epic, legendary, mythic)
+5. #23 Status effects clearly visible on enemies
+6. #13 Armor window with four slots like Minecraft
+7. #29 Crafting with monster materials and a workbench (needs #28 and #13)
+8. #17 Better fight animations
+9. #15 Harder enemies and scaling per floor
+10. #24 Elemental weaknesses and resistances per enemy type
+11. #8 Orcs as bosses
+12. #7 More undead enemies
+13. #10 Minimap in the corner
+14. #9 Plague doctor trader at checkpoints
+15. #14 Mana bar for magic
+16. #6 Materials must look different
+17. #5 More weapon types (throwing axes still missing)
 
 When the owner opens a new issue, sort it into this list by the same rule in the same pull request where you work on the next task.
 
