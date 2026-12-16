@@ -17,7 +17,7 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 
 1. Read the open issues of the repository and pick one in this order:
    1. An issue with the label `wichtig` (the oldest one if there are several).
-   2. Otherwise the first open issue in the priority list below. If a feature is split over several days, keep working on it until it is finished before starting the next one.
+   2. Otherwise the first open issue in the core list below, then the first one in the later list. If a feature is split over several days, keep working on it until it is finished before starting the next one.
    3. Otherwise the oldest open issue.
    4. If there are no issues, the top unchecked entry of `BACKLOG.md`.
 2. Run `npm ci`, `npm test`, `npm run build` and `npm run metrics`. Read `metrics-out/report.md`.
@@ -31,27 +31,40 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 
 ## Priority
 
-The owner's rule: **big changes that you can see and that change the game the most come first.** Small additions like one more weapon can be added later at any time. Open issues in this order:
+The owner's rule: **big changes that you can see and that change the game the most come first.** Small additions like one more weapon can be added later at any time.
+
+The owner's main problem with the game right now: you get strong too fast and the floors are too easy. Dying must hurt (you lose your backpack) and winning must pay (portal home after every boss, better loot deeper down). The long term goal is a dungeon with 100 floors (see #33).
+
+### Core (until the course submission on 2027-01-10)
+
+Work through these in order. They make the core loop: risk, reward, difficulty and a high quality look.
 
 1. #26 Premium look: neon glow (crystal blue, ruby red, toxic green), glitter, depth and a new title screen
-2. #28 One start room with the storage chest, campfires instead of storage in the dungeon
-3. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
-4. #31 Loot rarity with colors (common, rare, epic, legendary, mythic)
-5. #23 Status effects clearly visible on enemies
-6. #13 Armor window with four slots like Minecraft
-7. #29 Crafting with monster materials and a workbench (needs #28 and #13)
-8. #17 Better fight animations
-9. #15 Harder enemies and scaling per floor
-10. #24 Elemental weaknesses and resistances per enemy type
-11. #8 Orcs as bosses
-12. #7 More undead enemies
-13. #10 Minimap in the corner
-14. #9 Plague doctor trader at checkpoints
-15. #14 Mana bar for magic
-16. #6 Materials must look different
-17. #5 More weapon types (throwing axes still missing)
+2. #28 Start room with the storage chest, campfires in the dungeon, death costs the backpack, portal home after every boss
+3. #15 Harder enemies and scaling per floor
+4. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
+5. #31 Loot rarity with colors (common white, rare blue, epic purple, legendary gold, mythic rainbow)
+6. #23 Status effects clearly visible on enemies
+7. #33 part 1 only: show the goal (floor 100), the record (55) and the player's deepest floor
 
-When the owner opens a new issue, sort it into this list by the same rule in the same pull request where you work on the next task.
+### Later (after the core is done, also after the submission)
+
+These ideas are kept on purpose and the owner will keep developing the game after the course. Only start them when every core issue is closed (#33 counts as done for the core once part 1 is merged; it stays open for the rest).
+
+1. #13 Armor window with four slots like Minecraft
+2. #29 Crafting with monster materials and a workbench (needs #28 and #13)
+3. #33 Hub with NPCs, quest board, milestone bosses and the story to floor 100
+4. #17 Better fight animations
+5. #24 Elemental weaknesses and resistances per enemy type
+6. #8 Orcs as bosses
+7. #7 More undead enemies
+8. #10 Minimap in the corner
+9. #9 Plague doctor trader at checkpoints
+10. #14 Mana bar for magic
+11. #6 Materials must look different
+12. #5 More weapon types (throwing axes still missing)
+
+When the owner opens a new issue, sort it into one of these lists by the same rule in the same pull request where you work on the next task.
 
 ## Rules
 
