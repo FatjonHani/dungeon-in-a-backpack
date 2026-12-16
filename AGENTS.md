@@ -34,19 +34,21 @@ You are working on **Dungeon in a Backpack**, a pixel art dungeon crawler in Typ
 The owner's rule: **big changes that you can see and that change the game the most come first.** Small additions like one more weapon can be added later at any time. Open issues in this order:
 
 1. #26 Premium look: neon glow (crystal blue, ruby red, toxic green), glitter, depth and a new title screen
-2. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
-3. #23 Status effects clearly visible on enemies
-4. #13 Armor window with four slots like Minecraft
-5. #17 Better fight animations
-6. #15 Harder enemies and scaling per floor
-7. #24 Elemental weaknesses and resistances per enemy type
-8. #8 Orcs as bosses
-9. #7 More undead enemies
-10. #10 Minimap in the corner
-11. #9 Plague doctor trader at checkpoints
-12. #14 Mana bar for magic
-13. #6 Materials must look different
-14. #5 More weapon types (throwing axes still missing)
+2. #28 One start room with the storage chest, campfires instead of storage in the dungeon
+3. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
+4. #23 Status effects clearly visible on enemies
+5. #13 Armor window with four slots like Minecraft
+6. #29 Crafting with monster materials and a workbench (needs #28 and #13)
+7. #17 Better fight animations
+8. #15 Harder enemies and scaling per floor
+9. #24 Elemental weaknesses and resistances per enemy type
+10. #8 Orcs as bosses
+11. #7 More undead enemies
+12. #10 Minimap in the corner
+13. #9 Plague doctor trader at checkpoints
+14. #14 Mana bar for magic
+15. #6 Materials must look different
+16. #5 More weapon types (throwing axes still missing)
 
 When the owner opens a new issue, sort it into this list by the same rule in the same pull request where you work on the next task.
 
