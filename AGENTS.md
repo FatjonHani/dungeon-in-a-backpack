@@ -37,32 +37,36 @@ The owner's main problem with the game right now: you get strong too fast and th
 
 ### Core (until the course submission on 2027-01-10)
 
-Work through these in order. They make the core loop: risk, reward, difficulty and a high quality look.
+Work through these in order. They make the core loop: risk, reward, difficulty, variety and a high quality look. About 25 daily runs are left, so stay on the core.
 
-1. #26 Premium look: neon glow (crystal blue, ruby red, toxic green), glitter, depth and a new title screen
-2. #28 Start room with the storage chest, campfires in the dungeon, death costs the backpack, portal home after every boss
-3. #15 Harder enemies and scaling per floor
-4. #16 Different biomes and a boss per floor (lava, jungle, sand, darkness, dripstone cave, ice)
-5. #31 Loot rarity with colors (common white, rare blue, epic purple, legendary gold, mythic rainbow)
-6. #23 Status effects clearly visible on enemies
-7. #33 part 1 only: show the goal (floor 100), the record (55) and the player's deepest floor
+1. #26 Premium look, parts 1 to 4: new title screen, neon light (crystal blue, ruby red, toxic green), glitter and loot particles, depth
+2. #16 Part 1: bigger and more varied floors, more tile sets and decorations, two new biomes (for example ice and lava)
+3. #28 Start room with the storage chest, campfires in the dungeon, death costs the backpack, portal home after every boss
+4. #15 Harder enemies and scaling per floor
+5. #10 Readable map with icons and fog of war, plus a minimap in the corner
+6. #31 Loot rarity with colors (common white, rare blue, epic purple, legendary gold, mythic rainbow)
+7. #23 Status effects clearly visible on enemies
+8. #33 Part 1 only: show the goal (floor 100), the record (55) and the player's deepest floor
+
+Issues that are split into parts (#26, #16, #33) count as done for the core once their core parts are merged; they stay open for the rest, so write "Part of #N" instead of "Closes #N" in those pull requests.
 
 ### Later (after the core is done, also after the submission)
 
-These ideas are kept on purpose and the owner will keep developing the game after the course. Only start them when every core issue is closed (#33 counts as done for the core once part 1 is merged; it stays open for the rest).
+These ideas are kept on purpose and the owner will keep developing the game after the course. Only start them when every core issue is done.
 
 1. #13 Armor window with four slots like Minecraft
 2. #29 Crafting with monster materials and a workbench (needs #28 and #13)
-3. #33 Hub with NPCs, quest board, milestone bosses and the story to floor 100
-4. #17 Better fight animations
-5. #24 Elemental weaknesses and resistances per enemy type
-6. #8 Orcs as bosses
-7. #7 More undead enemies
-8. #10 Minimap in the corner
-9. #9 Plague doctor trader at checkpoints
-10. #14 Mana bar for magic
-11. #6 Materials must look different
-12. #5 More weapon types (throwing axes still missing)
+3. #26 Part 5: UI polish (framed panels, glowing borders, open and close animations)
+4. #16 Part 2: jungle, sand, darkness and dripstone cave biomes and a boss per floor
+5. #33 Hub with NPCs, quest board, milestone bosses and the story to floor 100
+6. #17 Better fight animations
+7. #24 Elemental weaknesses and resistances per enemy type
+8. #8 Orcs as bosses
+9. #7 More undead enemies
+10. #9 Plague doctor trader at checkpoints
+11. #14 Mana bar for magic
+12. #6 Materials must look different
+13. #5 More weapon types (throwing axes still missing)
 
 When the owner opens a new issue, sort it into one of these lists by the same rule in the same pull request where you work on the next task.
 
