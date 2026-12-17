@@ -1,7 +1,7 @@
 /** Particles, floating numbers, screen shake and lights. */
 export type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; colors: string[]; gravity: number; size: number };
 export type FloatText = { x: number; y: number; text: string; color: string; life: number };
-export type Light = { x: number; y: number; radius: number; color: string; strength: number; flicker?: number };
+export type Light = { x: number; y: number; radius: number; color: string; strength: number; flicker?: number; bloom?: number };
 
 export class Effects {
   particles: Particle[] = [];
@@ -118,6 +118,19 @@ export class Lighting {
       const r = light.radius * 0.8 * k;
       const g = target.createRadialGradient(light.x, light.y, 0, light.x, light.y, r);
       g.addColorStop(0, hexToRgba(light.color, 0.32 * light.strength * k));
+      g.addColorStop(1, hexToRgba(light.color, 0));
+      target.fillStyle = g;
+      target.fillRect(light.x - r, light.y - r, r * 2, r * 2);
+    }
+    // bloom: a small bright halo right around strong light sources
+    for (const light of lights) {
+      if (!light.bloom) continue;
+      const k = this.flicker(light, time);
+      const r = Math.max(6, light.radius * 0.24) * k;
+      const a = light.bloom * light.strength * k;
+      const g = target.createRadialGradient(light.x, light.y, 0, light.x, light.y, r);
+      g.addColorStop(0, hexToRgba(light.color, 0.5 * a));
+      g.addColorStop(0.35, hexToRgba(light.color, 0.18 * a));
       g.addColorStop(1, hexToRgba(light.color, 0));
       target.fillStyle = g;
       target.fillRect(light.x - r, light.y - r, r * 2, r * 2);

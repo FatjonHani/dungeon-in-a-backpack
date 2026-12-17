@@ -1,6 +1,6 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
-import { generateDungeon, isWalkable, roomAtTile, tileAt, TILE_WALL, type Dungeon } from '../logic/dungeon';
+import { generateDungeon, isWalkable, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
@@ -10,7 +10,8 @@ import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
-import { TitleScreen } from './title';
+import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
+import { drawCrystal, TitleScreen } from './title';
 
 export const W = 384;
 export const H = 216;
@@ -69,6 +70,7 @@ export class Game {
   bossIntro = 0;
   effects = new Effects();
   lighting = new Lighting(W, H);
+  private crystalArt = new Map<CrystalSpot, HTMLCanvasElement>();
   title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
   invMode: InventoryMode = 'bag';
@@ -111,6 +113,7 @@ export class Game {
 
   enterFloor(): void {
     this.dungeon = generateDungeon(this.seed, this.floor);
+    this.crystalArt.clear();
     this.rng = createRng(this.seed + this.floor * 101);
     this.bossDefeated = false;
     this.explored.clear();
@@ -309,6 +312,12 @@ export class Game {
     this.updateUpgrades(dt);
     this.bossIntro = Math.max(0, this.bossIntro - dt);
 
+    for (const cr of this.dungeon.crystals) {
+      const pos = crystalBase(cr);
+      if (Math.abs(pos.x - p.x) > W * 0.6 || Math.abs(pos.y - p.y) > H * 0.6 || Math.random() > dt * (0.8 + cr.size * 0.6)) continue;
+      const ramp = CRYSTALS[cr.color];
+      this.effects.emit(pos.x + (Math.random() - 0.5) * 10, pos.y - 4 - Math.random() * cr.size * 5, 1, { colors: [ramp[3], ramp[2], ramp[1]], speed: 5, spread: 1.2, max: 1.6, gravity: -4 });
+    }
     for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
 
     if (this.input.wasPressed('f', 'enter')) this.interact();
@@ -708,6 +717,11 @@ export class Game {
       if (tileAt(d, tx, ty - 1) !== TILE_WALL) c.fillRect(sx, sy, T, 2);
       if (tileAt(d, tx, ty + 2) !== TILE_WALL && tileAt(d, tx, ty + 1) === TILE_WALL) c.fillRect(sx, sy + T - 2, T, 2);
     }
+    // darker stone, so the neon crystals and torches stand out
+    c.fillStyle = 'rgba(6, 3, 16, 0.32)';
+    c.fillRect(0, 0, W, H);
+    const crystals = d.crystals.filter((cr) => { const b = crystalBase(cr); return b.x - cam.x > -24 && b.x - cam.x < W + 24 && b.y - cam.y > -8 && b.y - cam.y < H + 40; });
+    for (const cr of crystals) if (cr.mount === 'wall') this.drawCrystalCluster(cr, cam);
     for (const t of d.torches) this.drawTorch(t.x * T + 8 - cam.x, t.y * T + 6 - cam.y);
 
     for (const e of this.enemies) {
@@ -720,6 +734,7 @@ export class Game {
 
     type Drawable = { y: number; draw: () => void };
     const list: Drawable[] = [];
+    for (const cr of crystals) if (cr.mount === 'corner') list.push({ y: crystalBase(cr).y, draw: () => this.drawCrystalCluster(cr, cam) });
     for (const pr of this.props) list.push({ y: pr.y - 4, draw: () => this.drawProp(pr, pr.x - cam.x, pr.y - cam.y) });
     for (const dr of this.drops) list.push({ y: dr.y - 2, draw: () => this.drawDrop(dr, dr.x - cam.x, dr.y - cam.y) });
     for (const u of this.upgrades) list.push({ y: u.y, draw: () => this.drawUpgrade(u, u.x - cam.x, u.y - cam.y) });
@@ -736,7 +751,13 @@ export class Game {
     if (held && defOf(held).element === 'shock') lights.push({ x: p.x + Math.cos(p.aim) * 6 - cam.x, y: p.y - 26 - cam.y, radius: 26, color: '#bfe9ff', strength: 0.9, flicker: 0.35 });
     const shine = bestShine(wornArmor(this.backpack));
     if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
-    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: '#ff8a3d', strength: 1.1, flicker: 0.3 });
+    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: '#ff8a3d', strength: 1.1, flicker: 0.3, bloom: 0.8 });
+    for (const cr of crystals) {
+      const b = crystalBase(cr);
+      const pulse = crystalPulse(this.time, cr.x * 131 + cr.y);
+      const big = cr.mount === 'corner';
+      lights.push({ x: b.x - cam.x, y: b.y - (big ? 8 : 5) - cam.y, radius: (big ? 34 : 24) + cr.size * 12, color: NEON[cr.color].glow, strength: 0.55 + 0.5 * pulse, bloom: 0.9 });
+    }
     for (const pr of this.props) {
       if (pr.kind === 'checkpoint') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
@@ -755,7 +776,15 @@ export class Game {
       if (e.def.id === 'slime') lights.push({ x: e.x - cam.x, y: e.y - 6 - cam.y, radius: 20, color: '#6be07a', strength: 0.6 });
       if (e.status.burn > 0) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, radius: 26, color: '#ff8a3d', strength: 0.9, flicker: 0.3 });
     }
-    this.lighting.render(c, lights, this.time, 0.86);
+    this.lighting.render(c, lights, this.time, 0.9);
+    // the crystals glow by themselves: add their colors once more on top of the darkness
+    c.globalCompositeOperation = 'lighter';
+    for (const cr of crystals) {
+      c.globalAlpha = 0.18 + 0.22 * crystalPulse(this.time, cr.x * 131 + cr.y);
+      this.drawCrystalCluster(cr, cam);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
     this.drawArcs(cam);
     this.effects.drawParticles(c, cam.x, cam.y);
     this.effects.drawTexts(c, cam.x, cam.y);
@@ -1030,6 +1059,27 @@ export class Game {
       if (Math.random() < 0.08) this.effects.emit(pr.x, pr.y - 10, 1, { colors: ['#e8ffff', '#7ff3ff'], speed: 10, gravity: -15, max: 1.2 });
     }
     if (pr.kind === 'stairs') drawSprite(this.ctx, art('stairs'), x, y + 2, 0);
+  }
+
+  /** A crystal cluster from the cache: pixel shards plus a few glowing crumbs at the base. */
+  private drawCrystalCluster(cr: CrystalSpot, cam: { x: number; y: number }): void {
+    let img = this.crystalArt.get(cr);
+    if (!img) {
+      img = document.createElement('canvas');
+      img.width = 40; img.height = 40;
+      const g = img.getContext('2d')!;
+      const ramp = CRYSTALS[cr.color];
+      const small = cr.mount === 'wall';
+      for (const [dx, h, w, tilt] of clusterShards(cr.x * 7919 + cr.y * 31 + this.floor, cr.size, cr.lean, small)) drawCrystal(g, 20 + dx, 37, h, w, tilt, ramp);
+      for (let i = 0; i < cr.size + 1; i++) {
+        const px = 20 + ((hash(cr.x + i, cr.y) % 15) - 7) + cr.lean * 3;
+        g.fillStyle = ramp[0]; g.fillRect(px - 1, 36, 3, 2);
+        g.fillStyle = ramp[2]; g.fillRect(px, 36, 1, 1);
+      }
+      this.crystalArt.set(cr, img);
+    }
+    const b = crystalBase(cr);
+    this.ctx.drawImage(img, Math.round(b.x - cam.x) - 20, Math.round(b.y - cam.y) - 37);
   }
 
   private drawTorch(x: number, y: number): void {
@@ -1432,6 +1482,12 @@ export class Game {
     c.fillText(text, Math.round(x), Math.round(y));
     c.textAlign = 'left';
   }
+}
+
+/** Pixel position of the foot of a crystal cluster. */
+function crystalBase(cr: CrystalSpot): { x: number; y: number } {
+  if (cr.mount === 'wall') return { x: cr.x * T + 8, y: cr.y * T + T + 1 };
+  return { x: cr.x * T + 8 - cr.lean * 3, y: cr.y * T + 13 };
 }
 
 function hash(x: number, y: number): number {
