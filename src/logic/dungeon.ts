@@ -19,6 +19,15 @@ export type Spawn =
   | { kind: 'checkpoint'; x: number; y: number; room: number }
   | { kind: 'stairs'; x: number; y: number; room: number };
 
+/** Neon crystal colors: crystal blue, ruby red, toxic green. */
+export type CrystalColor = 'crystal' | 'ruby' | 'toxic';
+export const CRYSTAL_COLORS: readonly CrystalColor[] = ['crystal', 'ruby', 'toxic'];
+/**
+ * A glowing crystal cluster (tile coordinates). 'corner' clusters grow on an inner floor corner and
+ * lean away from the side wall (lean -1, 0 or 1); 'wall' clusters grow out of the foot of a wall face.
+ */
+export type CrystalSpot = { x: number; y: number; room: number; color: CrystalColor; size: 1 | 2 | 3; mount: 'corner' | 'wall'; lean: -1 | 0 | 1 };
+
 export type Dungeon = {
   seed: number;
   floor: number;
@@ -32,6 +41,7 @@ export type Dungeon = {
   doors: Array<{ a: number; b: number }>;
   spawns: Spawn[];
   torches: Array<{ x: number; y: number }>;
+  crystals: CrystalSpot[];
   start: { x: number; y: number };
 };
 
@@ -186,7 +196,7 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
     else { set(sx * ROOM_TILES + mid - 1, sy * ROOM_TILES, TILE_DOOR); set(sx * ROOM_TILES + mid, sy * ROOM_TILES, TILE_DOOR); }
   }
 
-  const dungeon: Dungeon = { seed, floor, gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], start: { x: 0, y: 0 } };
+  const dungeon: Dungeon = { seed, floor, gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], crystals: [], start: { x: 0, y: 0 } };
 
   // spawn points away from doors
   const used = new Set<string>();
@@ -225,7 +235,49 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
     if (tileAt(dungeon, x, y) === TILE_WALL && tileAt(dungeon, x, y + 1) === TILE_FLOOR && (x % 3 === 1) && rng.chance(0.7)) dungeon.torches.push({ x, y });
   }
 
+  dungeon.crystals = placeCrystals(dungeon);
   return dungeon;
+}
+
+/** Color of a room's crystals: the start glows calm blue, the boss room ruby red, the rest is random. */
+export function roomCrystalColor(d: Dungeon, room: Room): CrystalColor {
+  if (room.role === 'start' || room.role === 'checkpoint') return 'crystal';
+  if (room.role === 'boss') return 'ruby';
+  return createRng(d.seed * 104729 + d.floor * 613 + room.id * 31).pick(CRYSTAL_COLORS);
+}
+
+/**
+ * Crystal clusters in inner room corners and at the foot of walls. Uses its own random stream, so
+ * the rooms, doors and spawns of a floor stay exactly the same. Never on or next to doors, spawns,
+ * the start or torches.
+ */
+export function placeCrystals(d: Dungeon): CrystalSpot[] {
+  const rng = createRng(d.seed * 15485863 + d.floor * 7 + 3);
+  const blocked = new Set<string>([`${d.start.x},${d.start.y}`, ...d.spawns.map((s) => `${s.x},${s.y}`)]);
+  const torchAt = new Set(d.torches.map((t) => `${t.x},${t.y}`));
+  const wall = (x: number, y: number) => tileAt(d, x, y) === TILE_WALL;
+  const nearDoor = (x: number, y: number) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].some(([dx, dy]) => tileAt(d, x + dx, y + dy) === TILE_DOOR);
+  const out: CrystalSpot[] = [];
+  const size = (boss: boolean): 1 | 2 | 3 => (boss ? rng.pick([2, 3, 3] as const) : rng.pick([1, 2, 2, 3] as const));
+  for (let y = 1; y < d.height - 1; y++) for (let x = 1; x < d.width - 1; x++) {
+    const tile = tileAt(d, x, y);
+    if (tile === TILE_FLOOR) {
+      const left = wall(x - 1, y), right = wall(x + 1, y), up = wall(x, y - 1), down = wall(x, y + 1);
+      if (!((left || right) && (up || down)) || nearDoor(x, y) || blocked.has(`${x},${y}`)) continue;
+      const id = roomAtTile(d, x, y);
+      if (id < 0) continue;
+      const room = d.rooms[id];
+      if (!rng.chance(room.role === 'boss' ? 0.9 : 0.6)) continue;
+      out.push({ x, y, room: id, color: roomCrystalColor(d, room), size: size(room.role === 'boss'), mount: 'corner', lean: left ? 1 : -1 });
+    } else if (tile === TILE_WALL && tileAt(d, x, y + 1) === TILE_FLOOR) {
+      if (torchAt.has(`${x},${y}`) || torchAt.has(`${x - 1},${y}`) || torchAt.has(`${x + 1},${y}`) || nearDoor(x, y + 1)) continue;
+      if (wall(x - 1, y + 1) || wall(x + 1, y + 1)) continue; // corners get the bigger floor clusters
+      const id = roomAtTile(d, x, y + 1);
+      if (id < 0 || !rng.chance(0.1)) continue;
+      out.push({ x, y, room: id, color: roomCrystalColor(d, d.rooms[id]), size: rng.pick([1, 1, 2] as const), mount: 'wall', lean: 0 });
+    }
+  }
+  return out;
 }
 
 /** Every room must be reachable from the start, otherwise the floor cannot be finished. */

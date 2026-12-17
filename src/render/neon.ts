@@ -25,6 +25,36 @@ export const CRYSTALS: Record<'crystal' | 'ruby' | 'toxic', CrystalRamp> = {
   toxic: ['#0a2a0c', '#2f9e2a', '#9bff5c', '#eaffd0'],
 };
 
+/**
+ * Soft breathing light of a crystal cluster (0..1): a slow main wave plus a faster shimmer, shifted
+ * by the seed so neighbouring crystals do not pulse in sync.
+ */
+export function crystalPulse(time: number, seed: number): number {
+  const phase = hash(seed) * Math.PI * 2;
+  const v = 0.5 + 0.38 * Math.sin(time * 1.7 + phase) + 0.12 * Math.sin(time * 5.3 + phase * 3);
+  return Math.max(0, Math.min(1, v));
+}
+
+/**
+ * Shards of one crystal cluster as [dx, height, width, tilt], tallest first so smaller shards are
+ * drawn in front. lean tilts the cluster away from a side wall (-1, 0 or 1).
+ */
+export function clusterShards(seed: number, size: 1 | 2 | 3, lean: -1 | 0 | 1, small = false): Array<[number, number, number, number]> {
+  const rng = createRng(seed);
+  const main = small ? 5 + size * 3 : 8 + size * 4;
+  const count = size + (small ? 1 : 2);
+  const shards: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < count; i++) {
+    const center = i === 0;
+    const dx = center ? 0 : Math.round((i % 2 ? 1 : -1) * (2 + Math.ceil(i / 2) * 3) + lean * 2 + rng.int(-1, 1));
+    const height = center ? main : Math.max(3, Math.round(main * (0.35 + rng.next() * 0.4)));
+    const width = center ? 5 + size : Math.max(3, Math.min(5 + size, Math.round(height / 2.2)));
+    const tilt = lean * 0.16 + dx / 22 + (rng.next() - 0.5) * 0.12;
+    shards.push([dx, height, width, Math.round(tilt * 100) / 100]);
+  }
+  return shards.sort((a, b) => b[1] - a[1]);
+}
+
 function hash(n: number): number {
   let h = Math.imul(n | 0, 374761393) ^ 0x9e3779b9;
   h = Math.imul(h ^ (h >>> 13), 1274126177);

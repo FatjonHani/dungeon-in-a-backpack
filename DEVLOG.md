@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-17 – Day 7: neon crystals light up the dungeon (premium look part 2)
+
+- Issue #26 is still first in the core list. Today: part 2, neon light in the dungeon. Before, the rooms were lit only by orange torches and looked the same everywhere.
+- Glowing crystal clusters now grow out of the inner corners of every room and at the foot of some walls, in crystal blue, ruby red and toxic green. Each room has one color, so rooms feel different: the start and checkpoint rooms glow calm blue, the boss room ruby red and almost every boss corner has a big cluster, so the player feels the danger before the fight.
+- Every cluster is pixel art built from several shards (dark outline, shadow face, lit face, bright core), bigger clusters have more and taller shards, and corner clusters lean away from the wall. The art is drawn once per cluster and cached.
+- Light: every cluster is a colored light that breathes slowly and out of sync with its neighbors, and its colors are added once more on top of the darkness, so the crystals really glow. Torches and crystals now have bloom: a small bright halo right around the light. Floor and walls are darker, so the neon stands out. Small sparkles in the crystal's colors rise slowly from the clusters near the player.
+- Placement is part of the floor generation, deterministic with its own random stream, so rooms, doors and spawns stay exactly the same. Crystals never sit on doors, spawns, the start or next to torches.
+- New unit tests: same crystals for the same floor, only on inner corners and wall faces, never blocking doors, spawns or torches, one color per room (blue start, red boss), the pulse stays between 0 and 1, moves smoothly and differs per crystal, and cluster shapes (tallest first, bigger with size, leaning away from the wall).
+- The metrics report now counts the crystal clusters per floor.
+- Still missing from issue #26: part 3 (glitter and loot particles in the loot color), part 4 (depth) and part 5 (UI polish, later).
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged, new line: 19.7 crystal clusters per floor on average. JavaScript bundle 29.3 kB → 30.6 kB gzip.
+
 ## 2026-12-16 – Day 6: neon title screen (premium look part 1)
 
 - Issue #26 is first in the core list. Today: part 1, the title screen. Before it was plain yellow and cyan text on a torch lit floor.
