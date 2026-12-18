@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-18 – Day 8: loot glitters in its own color (premium look part 3)
+
+- Issue #26 is still first in the core list. Today: part 3, glitter and loot particles. Before, loot on the floor only gave off a rare white spark and chests did not sparkle at all, so you could not see from afar what was worth walking to.
+- Chests, dropped loot and checkpoints now give off small magic motes that rise slowly and drift like fireflies: they wobble sideways, fade in and out, twinkle and glow additively in the dark. Chests glitter gold, checkpoints crystal blue.
+- The color follows the loot rarity from #31: common white, rare blue, epic purple, legendary gold, mythic rainbow. Until rarity is rolled (#31), the material stands in for it (iron common, silver rare, gold epic, diamond legendary). Gems keep their own color (ruby red, sapphire blue, emerald green, topaz gold), potions glow red. A pile shows the glow of its best item.
+- Better loot glitters more often (1.5 up to 7.5 motes per second), brighter and with a soft halo from epic upwards, and its light on the floor is wider and gets a bloom. So the player sees from far away what lies on the floor.
+- Glowing bursts: opening a chest, resting at a checkpoint, an enemy dropping loot and picking loot up all burst into sparks and rising glitter in the loot color.
+- Fairy dust: faint motes in crystal blue, ruby red, toxic green and warm white drift slowly through the rooms around the player.
+- The color and motion rules live in `src/render/glitter.ts` as pure functions; the motes are capped at 320, so it stays fast.
+- New unit tests: rarity colors by material, gems keep their color, the best item of a pile wins, rate, brightness and light radius grow with rarity, motes fade in and out, wobble within their amplitude, only mythic walks through the rainbow, motes rise and die, the cap and the glitter in bursts.
+- Still missing from issue #26: part 4 (depth) and part 5 (UI polish, later).
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 30.6 kB → 31.9 kB gzip.
+
 ## 2026-12-17 – Day 7: neon crystals light up the dungeon (premium look part 2)
 
 - Issue #26 is still first in the core list. Today: part 2, neon light in the dungeon. Before, the rooms were lit only by orange torches and looked the same everywhere.
