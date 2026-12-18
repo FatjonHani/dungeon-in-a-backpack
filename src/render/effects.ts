@@ -1,10 +1,17 @@
+import { moteAlpha, moteColor, moteWobble } from './glitter';
+
 /** Particles, floating numbers, screen shake and lights. */
 export type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; colors: string[]; gravity: number; size: number };
+/** A firefly like glitter mote: rises slowly, wobbles sideways, fades in and out and glows. */
+export type Mote = { x: number; y: number; rise: number; life: number; max: number; seed: number; amp: number; colors: string[]; bright: number; halo: boolean };
 export type FloatText = { x: number; y: number; text: string; color: string; life: number };
 export type Light = { x: number; y: number; radius: number; color: string; strength: number; flicker?: number; bloom?: number };
 
+const MAX_MOTES = 320;
+
 export class Effects {
   particles: Particle[] = [];
+  motes: Mote[] = [];
   texts: FloatText[] = [];
   shake = 0;
   flash = 0;
@@ -30,6 +37,21 @@ export class Effects {
     }
   }
 
+  /** One glitter mote. `colors` is core, main and edge color (more entries cycle like a rainbow). */
+  mote(x: number, y: number, colors: string[], bright = 1, halo = false, rise = 7, life = 2.2): void {
+    if (this.motes.length >= MAX_MOTES) return;
+    const max = life * (0.75 + Math.random() * 0.5);
+    this.motes.push({ x, y, rise: rise * (0.7 + Math.random() * 0.6), life: max, max, seed: Math.random() * 100, amp: 1.5 + Math.random() * 2.5, colors, bright, halo });
+  }
+
+  /** A glowing burst when something is opened, picked up or breaks: sparks fly out, glitter floats up. */
+  glowBurst(x: number, y: number, colors: string[], count = 18): void {
+    this.emit(x, y, count, { colors, speed: 55, max: 0.5 });
+    for (let i = 0; i < Math.ceil(count / 2); i++) {
+      this.mote(x + (Math.random() - 0.5) * 16, y + (Math.random() - 0.5) * 8, colors, 1, true, 14 + Math.random() * 12, 1 + Math.random() * 0.8);
+    }
+  }
+
   text(x: number, y: number, text: string, color: string): void {
     this.texts.push({ x, y, text, color, life: 1 });
   }
@@ -46,6 +68,8 @@ export class Effects {
       p.y += p.vy * dt;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
+    for (const m of this.motes) { m.life -= dt; m.y -= m.rise * dt; }
+    this.motes = this.motes.filter((m) => m.life > 0);
     for (const t of this.texts) { t.life -= dt; t.y -= 18 * dt; }
     this.texts = this.texts.filter((t) => t.life > 0);
     this.shake = Math.max(0, this.shake - dt * 18);
@@ -65,6 +89,33 @@ export class Effects {
       ctx.fillRect(Math.round(p.x - ox), Math.round(p.y - oy), p.size, p.size);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Glitter is drawn additive after the lighting, so it glows in the dark. */
+  drawMotes(ctx: CanvasRenderingContext2D, time: number, ox = 0, oy = 0): void {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of this.motes) {
+      const age = m.max - m.life;
+      const a = moteAlpha(age / m.max, m.seed, time) * m.bright;
+      if (a <= 0.02) continue;
+      const x = Math.round(m.x + moteWobble(age, m.seed, m.amp) - ox), y = Math.round(m.y - oy);
+      const main = moteColor(m.colors, time, m.seed);
+      if (m.halo) {
+        ctx.globalAlpha = a * 0.22;
+        ctx.fillStyle = m.colors[m.colors.length - 1];
+        ctx.fillRect(x - 2, y - 1, 5, 3);
+        ctx.fillRect(x - 1, y - 2, 3, 5);
+      }
+      ctx.globalAlpha = a * 0.55;
+      ctx.fillStyle = main;
+      ctx.fillRect(x - 1, y, 3, 1);
+      ctx.fillRect(x, y - 1, 1, 3);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = m.colors[0];
+      ctx.fillRect(x, y, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   drawTexts(ctx: CanvasRenderingContext2D, ox = 0, oy = 0): void {

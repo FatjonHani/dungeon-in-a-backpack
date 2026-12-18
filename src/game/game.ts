@@ -12,6 +12,7 @@ import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
 import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
 import { drawCrystal, TitleScreen } from './title';
+import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
 export const H = 216;
@@ -63,6 +64,8 @@ export class Game {
   shots: Shot[] = [];
   arcs: Arc[] = [];
   drops: Drop[] = [];
+  /** The loot list as it was when the loot window opened, to see what was picked up. */
+  private lootBefore: Item[] = [];
   coins: Coin[] = [];
   upgrades: Upgrade[] = [];
   explored = new Set<number>();
@@ -319,6 +322,7 @@ export class Game {
       this.effects.emit(pos.x + (Math.random() - 0.5) * 10, pos.y - 4 - Math.random() * cr.size * 5, 1, { colors: [ramp[3], ramp[2], ramp[1]], speed: 5, spread: 1.2, max: 1.6, gravity: -4 });
     }
     for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
+    this.updateGlitter(dt);
 
     if (this.input.wasPressed('f', 'enter')) this.interact();
     if (this.input.wasPressed('e', 'tab', 'i')) this.openInventory('bag');
@@ -451,6 +455,31 @@ export class Game {
     this.effects.emit(x, y, 8, { colors, speed: 30, gravity: el === 'fire' ? -40 : 0, max: 0.6 });
   }
 
+  /** Loot, chests and checkpoints glitter in their own color; fairy dust drifts through the light. */
+  private updateGlitter(dt: number): void {
+    const p = this.player;
+    const near = (x: number, y: number) => Math.abs(x - p.x) < W * 0.6 && Math.abs(y - p.y) < H * 0.6;
+    for (const dr of this.drops) {
+      const glow = bestGlow(dr.items);
+      if (glow && near(dr.x, dr.y)) this.emitGlitter(dr.x, dr.y - 6, glow, dt, 6);
+    }
+    for (const pr of this.props) {
+      if (!near(pr.x, pr.y)) continue;
+      if (pr.kind === 'chest' && !pr.opened) this.emitGlitter(pr.x, pr.y - 6, CHEST_GLOW, dt, 8);
+      if (pr.kind === 'checkpoint') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
+    }
+    if (Math.random() < dt * 5) {
+      const colors = FAIRY_DUST[Math.floor(Math.random() * FAIRY_DUST.length)];
+      const x = p.x + (Math.random() - 0.5) * W * 0.9, y = p.y + (Math.random() - 0.5) * H * 0.9;
+      if (isWalkable(this.dungeon, Math.floor(x / T), Math.floor(y / T))) this.effects.mote(x, y, colors, 0.45, false, 3, 4.5);
+    }
+  }
+
+  private emitGlitter(x: number, y: number, glow: Glow, dt: number, spread: number): void {
+    if (Math.random() > dt * glitterRate(glow.rank)) return;
+    this.effects.mote(x + (Math.random() - 0.5) * spread * 2, y + (Math.random() - 0.5) * 4, glow.colors, glitterBrightness(glow.rank), glow.rank >= 2);
+  }
+
   private killEnemy(e: Enemy): void {
     e.alive = false;
     this.effects.emit(e.x, e.y - 8, 34, { colors: e.def.id === 'slime' ? ['#c4ffcc', '#6be07a', '#2f8a3e'] : ['#ffffff', '#a9b0c8', '#6a7190'], speed: 60, gravity: 90 });
@@ -459,7 +488,10 @@ export class Game {
     const loot = rollLoot(this.rng, this.floor, e.def.boss ? 'boss' : 'enemy');
     for (let i = 0; i < Math.min(12, loot.gold); i++) this.coins.push({ x: e.x, y: e.y - 6, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 50, t: 0, value: 0 });
     if (this.coins.length) this.coins[this.coins.length - 1].value = loot.gold;
-    if (loot.items.length) this.drops.push({ x: e.x, y: e.y, items: loot.items, t: 0 });
+    if (loot.items.length) {
+      this.drops.push({ x: e.x, y: e.y, items: loot.items, t: 0 });
+      this.effects.glowBurst(e.x, e.y - 6, bestGlow(loot.items)!.colors, 12);
+    }
     if (e.def.boss) {
       this.bossDefeated = true;
       this.say('Boss besiegt! Die Treppe ist offen.');
@@ -651,11 +683,13 @@ export class Game {
     if (prop.kind === 'chest' && !prop.opened) {
       prop.opened = true;
       this.effects.emit(prop.x, prop.y - 8, 24, { colors: ['#fff7c2', '#ffd166', '#c9962e'], speed: 40, gravity: 60 });
+      this.effects.glowBurst(prop.x, prop.y - 8, CHEST_GLOW.colors, 16);
       this.giveLoot('chest', prop);
     } else if (prop.kind === 'checkpoint') {
       this.player.hp = this.player.maxHp;
       this.checkpoint = { x: prop.x, y: prop.y + 10 };
       this.effects.emit(prop.x, prop.y - 6, 30, { colors: ['#e8ffff', '#7ff3ff', '#2c8fbf'], speed: 30, gravity: -20 });
+      this.effects.glowBurst(prop.x, prop.y - 8, CHECKPOINT_GLOW.colors, 14);
       this.save();
       this.say('Gespeichert. Leben voll.');
       this.openInventory('stash');
@@ -673,7 +707,11 @@ export class Game {
     if (loot.backpackUpgrade) this.spawnUpgrade(at.x, at.y + 2, 1);
     this.player.gold += loot.gold;
     if (loot.gold) this.effects.text(this.player.x, this.player.y - 26, `+${loot.gold} Gold`, '#ffd166');
-    if (loot.items.length) { this.activeDrop = null; this.openInventory('loot', loot.items); }
+    if (loot.items.length) {
+      this.effects.glowBurst(at.x, at.y - 10, bestGlow(loot.items)!.colors, 14);
+      this.activeDrop = null;
+      this.openInventory('loot', loot.items);
+    }
   }
 
   private respawn(): void {
@@ -764,7 +802,10 @@ export class Game {
       if (pr.kind === 'chest' && !pr.opened) lights.push({ x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 22, color: '#ffd166', strength: 0.7, flicker: 0.1 });
     }
     for (const u of this.upgrades) lights.push({ x: u.x - cam.x, y: u.y - u.z - 8 - cam.y, radius: 34, color: '#ffd166', strength: 1.2, flicker: 0.2 });
-    for (const dr of this.drops) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: 26, color: bestTierColor(dr.items), strength: 1, flicker: 0.2 });
+    for (const dr of this.drops) {
+      const glow = bestGlow(dr.items);
+      if (glow) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: glowRadius(glow.rank), color: glow.colors[1], strength: 0.8 + glow.rank * 0.1, flicker: 0.2, bloom: glow.rank >= 2 ? 0.5 : 0 });
+    }
     for (const s of this.shots) if (s.kind === 'arrow' && s.profile.pierce > 0) lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: 26, color: '#fff3b0', strength: 0.8, flicker: 0 });
     for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: s.kind === 'shock' ? 44 : 34, color: s.kind === 'shock' ? '#bfe9ff' : s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2, flicker: s.kind === 'shock' ? 0.5 : 0 });
     for (const a of this.arcs) {
@@ -787,6 +828,7 @@ export class Game {
     c.globalCompositeOperation = 'source-over';
     this.drawArcs(cam);
     this.effects.drawParticles(c, cam.x, cam.y);
+    this.effects.drawMotes(c, this.time, cam.x, cam.y);
     this.effects.drawTexts(c, cam.x, cam.y);
     if (this.scene === 'explore') {
       const drop = this.nearestDrop();
@@ -1019,7 +1061,6 @@ export class Game {
     const size = spriteSize(name);
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
     this.drawGear(best, name, x, y - 2 + bob, best.tier === 'iron' ? 0 : 0.4, scale);
-    if (Math.random() < 0.08) this.effects.emit(dr.x, dr.y - 8, 1, { colors: ['#ffffff', bestTierColor(dr.items)], speed: 10, gravity: -20, max: 0.8 });
   }
 
   private drawUpgrade(u: Upgrade, x: number, y: number): void {
@@ -1056,7 +1097,6 @@ export class Game {
     if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
     if (pr.kind === 'checkpoint') {
       drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
-      if (Math.random() < 0.08) this.effects.emit(pr.x, pr.y - 10, 1, { colors: ['#e8ffff', '#7ff3ff'], speed: 10, gravity: -15, max: 1.2 });
     }
     if (pr.kind === 'stairs') drawSprite(this.ctx, art('stairs'), x, y + 2, 0);
   }
@@ -1146,6 +1186,7 @@ export class Game {
   private openInventory(mode: InventoryMode, items: Item[] = []): void {
     this.invMode = mode;
     this.list = mode === 'stash' ? this.stash : items;
+    this.lootBefore = mode === 'loot' ? [...items] : [];
     this.drag = null;
     this.scene = 'inventory';
   }
@@ -1246,6 +1287,9 @@ export class Game {
 
   private closeInventory(): void {
     if (this.invMode === 'loot') {
+      const taken = this.lootBefore.filter((item) => !this.list.includes(item));
+      const glow = bestGlow(taken);
+      if (glow) this.effects.glowBurst(this.player.x, this.player.y - 12, glow.colors, 10 + glow.rank * 4);
       if (this.activeDrop) {
         this.activeDrop.items = this.list;
         if (!this.list.length) this.drops = this.drops.filter((d) => d !== this.activeDrop);
@@ -1532,7 +1576,3 @@ function tierRank(item: Item): number {
   return ['iron', 'silver', 'gold', 'diamond'].indexOf(item.tier);
 }
 
-function bestTierColor(items: Item[]): string {
-  const best = [...items].sort((a, b) => tierRank(b) - tierRank(a))[0];
-  return best && best.tier !== 'iron' ? TIERS[best.tier].color : '#ffe3b0';
-}

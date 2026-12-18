@@ -93,6 +93,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
 | `src/game/title.ts` | Title screen: neon letters, crystals, fairy dust and embers |
 | `src/render/neon.ts` | Pure pixel helpers for neon letters (glow palette, cracks, flicker), crystal colors, cluster shapes and pulse |
-| `src/render/effects.ts` | Lighting, particles, floating numbers, screen shake |
+| `src/render/effects.ts` | Lighting, particles, glitter motes, floating numbers, screen shake |
+| `src/render/glitter.ts` | Pure helpers for loot glitter: rarity and gem colors, rate and brightness per rarity, firefly fade and wobble |
 | `src/render/sprites.ts` | Sprite atlas and handmade fallback sprites |
 | `scripts/metrics.ts` | Seconds to kill every enemy with every weapon, dungeon and bundle measurements |
