@@ -2,6 +2,21 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-19 – Day 9: depth, shadows and light shafts (premium look part 4)
+
+- Issue #26 is still first in the core list. Today: part 4, depth, the last core part of the premium look. Before, the rooms looked flat: characters and chests stood on the floor without a shadow, walls did not darken the floor in front of them and every floor tile looked alike.
+- Soft shadows: the knight, every enemy, chests, checkpoints and dropped loot now stand on a soft two step oval shadow that grows with the sprite. Loot that bobs and backpack upgrades that fly get a smaller, fainter shadow the higher they are.
+- Walls throw a deep shadow onto the floor in front of them that fades out in 2 pixel steps like pixel art, and a thin one sideways, so walls feel tall and rooms feel sunk in.
+- Floor details: about one tile in five gets a hand placed pixel detail: cracks, pebbles, an old bone, and damp moss at the foot of walls. They are chosen from the tile position, so they never flicker or change.
+- Parallax dust: three layers of faint dust drift through the air; the far layer moves slowly with the camera, the near layer fast and with bigger specks, so walking gives a feeling of depth.
+- Light shafts: pale blue light falls slanted through cracks in the ceiling in front of some walls, breathes slowly as if clouds passed far above, ends in a soft pool of light and has dust specks dancing in it.
+- A vignette darkens the edges of the screen in the dungeon (drawn once and cached).
+- The rules live in `src/render/depth.ts` as pure functions.
+- New unit tests: floor details are reproducible, not too many, moss only at walls and every pixel stays inside its tile; wall shadows fade step by step and are thinner from the side; sprite shadows grow with the sprite and shrink in the air; near dust moves faster than far dust and stays on screen; light shafts are rare, reproducible and breathe between 0.35 and 1.
+- With this, the core parts 1 to 4 of #26 are done. Part 5 (UI polish) stays in the later list. Next core issue: #16 part 1 (bigger floors and two new biomes).
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 31.9 kB → 33.5 kB gzip.
+
 ## 2026-12-18 – Day 8: loot glitters in its own color (premium look part 3)
 
 - Issue #26 is still first in the core list. Today: part 3, glitter and loot particles. Before, loot on the floor only gave off a rare white spark and chests did not sparkle at all, so you could not see from afar what was worth walking to.

@@ -12,6 +12,7 @@ import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
 import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
 import { drawCrystal, TitleScreen } from './title';
+import { DETAIL_COLORS, DETAIL_PIXELS, DUST_LAYERS, dustSpeck, floorDetail, hasShaft, shadowSize, shaftStrength, wallShade } from '../render/depth';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
@@ -73,6 +74,7 @@ export class Game {
   bossIntro = 0;
   effects = new Effects();
   lighting = new Lighting(W, H);
+  private vignetteArt: HTMLCanvasElement | null = null;
   private crystalArt = new Map<CrystalSpot, HTMLCanvasElement>();
   title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
@@ -737,7 +739,11 @@ export class Game {
     for (let ty = y0; ty < y0 + H / T + 3; ty++) for (let tx = x0; tx < x0 + W / T + 3; tx++) {
       const sx = tx * T - cam.x, sy = ty * T - cam.y;
       const tile = tileAt(d, tx, ty);
-      if (tile !== TILE_WALL) { drawSprite(c, FLOOR_TILES[hash(tx, ty) % 10 < 7 ? 0 : (hash(tx, ty) % 7) + 1], sx + 8, sy + 16); continue; }
+      if (tile !== TILE_WALL) {
+        drawSprite(c, FLOOR_TILES[hash(tx, ty) % 10 < 7 ? 0 : (hash(tx, ty) % 7) + 1], sx + 8, sy + 16);
+        this.drawFloorDepth(tx, ty, sx, sy);
+        continue;
+      }
       if (tileAt(d, tx, ty + 1) !== TILE_WALL) {
         drawSprite(c, 'wall_mid', sx + 8, sy + 16);
         const h = hash(tx, ty) % 23;
@@ -818,6 +824,7 @@ export class Game {
       if (e.status.burn > 0) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, radius: 26, color: '#ff8a3d', strength: 0.9, flicker: 0.3 });
     }
     this.lighting.render(c, lights, this.time, 0.9);
+    this.drawShafts(cam, x0, y0);
     // the crystals glow by themselves: add their colors once more on top of the darkness
     c.globalCompositeOperation = 'lighter';
     for (const cr of crystals) {
@@ -829,6 +836,8 @@ export class Game {
     this.drawArcs(cam);
     this.effects.drawParticles(c, cam.x, cam.y);
     this.effects.drawMotes(c, this.time, cam.x, cam.y);
+    this.drawDust(cam);
+    c.drawImage(this.vignette(), 0, 0);
     this.effects.drawTexts(c, cam.x, cam.y);
     if (this.scene === 'explore') {
       const drop = this.nearestDrop();
@@ -840,9 +849,104 @@ export class Game {
     this.renderHud();
   }
 
+  /** Floor details (cracks, pebbles, moss, bones) and the soft shadow that walls throw onto the floor. */
+  private drawFloorDepth(tx: number, ty: number, sx: number, sy: number): void {
+    const c = this.ctx;
+    const d = this.dungeon;
+    const north = tileAt(d, tx, ty - 1) === TILE_WALL, west = tileAt(d, tx - 1, ty) === TILE_WALL, east = tileAt(d, tx + 1, ty) === TILE_WALL;
+    const detail = floorDetail(tx, ty, north);
+    if (detail) {
+      const colors = DETAIL_COLORS[detail.kind];
+      for (const [px, py, k] of DETAIL_PIXELS[detail.kind]) {
+        c.fillStyle = colors[k];
+        c.fillRect(sx + detail.dx + (detail.flip ? 9 - px : px), sy + detail.dy + py, 1, 1);
+      }
+    }
+    c.fillStyle = '#05030c';
+    for (const b of wallShade(north, west, east)) {
+      c.globalAlpha = b.alpha;
+      c.fillRect(sx + b.x, sy + b.y, b.w, b.h);
+    }
+    c.globalAlpha = 1;
+  }
+
+  /** A soft round shadow on the floor under characters, loot and props; it shrinks when things fly. */
+  private shadow(x: number, y: number, width: number, lift = 0): void {
+    const c = this.ctx;
+    const s = shadowSize(width, lift);
+    c.fillStyle = `rgba(4,2,12,${s.alpha})`;
+    c.beginPath(); c.ellipse(Math.round(x), Math.round(y), s.rx, s.ry, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = `rgba(4,2,12,${s.alpha * 0.6})`;
+    c.beginPath(); c.ellipse(Math.round(x), Math.round(y), s.rx * 0.55, s.ry * 0.6, 0, 0, Math.PI * 2); c.fill();
+  }
+
+  /** Pale slanted light shafts fall through cracks in the ceiling, with dust glittering inside. */
+  private drawShafts(cam: { x: number; y: number }, x0: number, y0: number): void {
+    const c = this.ctx;
+    const d = this.dungeon;
+    c.globalCompositeOperation = 'lighter';
+    for (let ty = y0; ty < y0 + H / T + 6; ty++) for (let tx = x0 - 3; tx < x0 + W / T + 3; tx++) {
+      if (tileAt(d, tx, ty) === TILE_WALL || tileAt(d, tx, ty - 1) !== TILE_WALL || !hasShaft(tx, ty, this.floor)) continue;
+      const k = shaftStrength(this.time, tx, ty);
+      const top = ty * T - cam.y - 6, x = tx * T + 8 - cam.x, len = 64, slant = 30;
+      const g = c.createLinearGradient(x, top, x + slant, top + len);
+      g.addColorStop(0, `rgba(190,220,255,${0.1 * k})`);
+      g.addColorStop(0.6, `rgba(150,190,255,${0.045 * k})`);
+      g.addColorStop(1, 'rgba(150,190,255,0)');
+      c.fillStyle = g;
+      // a wide faint beam and a narrow bright core, so the edges look soft
+      for (const [l, r] of [[-7, 8], [-3, 4]]) {
+        c.beginPath();
+        c.moveTo(x + l, top); c.lineTo(x + r, top); c.lineTo(x + r + slant + 8, top + len); c.lineTo(x + l + slant - 6, top + len);
+        c.closePath(); c.fill();
+      }
+      // a pool of light where the shaft meets the floor
+      c.fillStyle = `rgba(170,205,255,${0.06 * k})`;
+      c.beginPath(); c.ellipse(Math.round(x + slant * 0.8), Math.round(top + len * 0.85), 13, 5, 0, 0, Math.PI * 2); c.fill();
+      // dust specks dance in the beam
+      for (let i = 0; i < 5; i++) {
+        const t = (this.time * 0.08 + i / 5 + (hash(tx, i) % 100) / 100) % 1;
+        const px = x + slant * t + Math.sin(this.time * 1.3 + i * 2) * 3, py = top + len * t;
+        c.fillStyle = `rgba(230,240,255,${0.5 * k * Math.sin(t * Math.PI)})`;
+        c.fillRect(Math.round(px), Math.round(py), 1, 1);
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  /** Three layers of dust drift at different speeds as the camera moves, so the room feels deep. */
+  private drawDust(cam: { x: number; y: number }): void {
+    const c = this.ctx;
+    c.fillStyle = '#d8d0ff';
+    DUST_LAYERS.forEach((layer, li) => {
+      for (let i = 0; i < layer.count; i++) {
+        const s = dustSpeck(li, i, this.time, cam.x, cam.y, W, H);
+        c.globalAlpha = s.alpha;
+        c.fillRect(Math.round(s.x), Math.round(s.y), layer.size, layer.size);
+      }
+    });
+    c.globalAlpha = 1;
+  }
+
+  /** The dark edge around the screen, drawn once and cached. */
+  private vignette(): HTMLCanvasElement {
+    if (this.vignetteArt) return this.vignetteArt;
+    const img = document.createElement('canvas');
+    img.width = W; img.height = H;
+    const g = img.getContext('2d')!;
+    const v = g.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.6);
+    v.addColorStop(0, 'rgba(2,1,6,0)');
+    v.addColorStop(0.7, 'rgba(2,1,6,0.3)');
+    v.addColorStop(1, 'rgba(2,1,6,0.62)');
+    g.fillStyle = v; g.fillRect(0, 0, W, H);
+    this.vignetteArt = img;
+    return img;
+  }
+
   private drawPlayer(x: number, y: number): void {
     const c = this.ctx;
     const p = this.player;
+    this.shadow(x, y, 16);
     if (p.iframes > 0 && Math.floor(this.time * 20) % 2 === 0 && p.hurt <= 0) return;
     const behind = Math.sin(p.aim) < -0.3;
     if (behind) this.drawHands(x, y);
@@ -969,6 +1073,7 @@ export class Game {
     const c = this.ctx;
     const name = art(`${e.def.sprite}${e.moving ? 'Run' : 'Idle'}`);
     const frame = this.time * 7 + e.id;
+    this.shadow(x, y, spriteSize(name).w);
     if (e.flash > 0) drawSpriteTinted(c, name, x, y, '#ffffff', 0.85, frame, e.flip);
     else if (e.state === 'windup') drawSpriteTinted(c, name, x, y, '#ff3040', 0.3 + 0.3 * Math.sin(this.time * 40), frame, e.flip);
     else if (e.status.slow > 0) drawSpriteTinted(c, name, x, y, '#7ff3ff', 0.35, frame, e.flip);
@@ -1060,6 +1165,7 @@ export class Game {
     const name = art(defOf(best).sprite);
     const size = spriteSize(name);
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
+    this.shadow(x, y + 1, 12, 2 + bob);
     this.drawGear(best, name, x, y - 2 + bob, best.tier === 'iron' ? 0 : 0.4, scale);
   }
 
@@ -1067,9 +1173,7 @@ export class Game {
     const c = this.ctx;
     const hover = u.t < 1.1 && u.z < 1 ? Math.sin(this.time * 6) * 1 : 0;
     const top = y - u.z + hover;
-    // shadow on the floor
-    c.fillStyle = 'rgba(0,0,0,0.35)';
-    c.beginPath(); c.ellipse(Math.round(x), Math.round(y), 5, 2, 0, 0, Math.PI * 2); c.fill();
+    this.shadow(x, y, 14, u.z);
     // soft golden halo and four orbiting sparkles
     c.fillStyle = 'rgba(255,209,102,0.18)';
     c.beginPath(); c.arc(Math.round(x), Math.round(top - 7), 9 + Math.sin(this.time * 5), 0, Math.PI * 2); c.fill();
@@ -1094,6 +1198,7 @@ export class Game {
   }
 
   private drawProp(pr: Prop, x: number, y: number): void {
+    if (pr.kind !== 'stairs') this.shadow(x, y, 16);
     if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
     if (pr.kind === 'checkpoint') {
       drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
