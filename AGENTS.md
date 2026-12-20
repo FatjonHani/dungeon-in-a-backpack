@@ -88,6 +88,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/items.ts` | Item definitions and material tiers |
 | `src/logic/combat.ts` | Enemy definitions (stats, speed, reach, warning time) and scaling per floor |
 | `src/logic/weapons.ts` | Hand profiles (swing, thrust, shoot, cast, block, drink), hit tests, damage, blocking, elements |
+| `src/logic/biome.ts` | Which biome a floor has (stone, ice, lava), biome names and crystal colors |
 | `src/logic/dungeon.ts` | Floor generation from block shaped rooms, torches and neon crystal clusters |
 | `src/logic/loot.ts` | What chests, enemies and bosses drop |
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
@@ -96,5 +97,6 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/render/effects.ts` | Lighting, particles, glitter motes, floating numbers, screen shake |
 | `src/render/glitter.ts` | Pure helpers for loot glitter: rarity and gem colors, rate and brightness per rarity, firefly fade and wobble |
 | `src/render/depth.ts` | Pure helpers for depth: floor details, wall shadows, sprite shadows, parallax dust, light shafts |
+| `src/render/biomes.ts` | Pure helpers for biome looks: tint, light colors, lava cracks, frost, icicles, fountains, snow and embers |
 | `src/render/sprites.ts` | Sprite atlas and handmade fallback sprites |
 | `scripts/metrics.ts` | Seconds to kill every enemy with every weapon, dungeon and bundle measurements |

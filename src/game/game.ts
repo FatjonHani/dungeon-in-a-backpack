@@ -13,6 +13,8 @@ import { Input } from './input';
 import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
 import { drawCrystal, TitleScreen } from './title';
 import { DETAIL_COLORS, DETAIL_PIXELS, DUST_LAYERS, dustSpeck, floorDetail, hasShaft, shadowSize, shaftStrength, wallShade } from '../render/depth';
+import { BIOME_NAMES } from '../logic/biome';
+import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, type BiomeLook } from '../render/biomes';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
@@ -76,6 +78,7 @@ export class Game {
   lighting = new Lighting(W, H);
   private vignetteArt: HTMLCanvasElement | null = null;
   private crystalArt = new Map<CrystalSpot, HTMLCanvasElement>();
+  private wallCrystals = new Set<string>();
   title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
   invMode: InventoryMode = 'bag';
@@ -119,6 +122,7 @@ export class Game {
   enterFloor(): void {
     this.dungeon = generateDungeon(this.seed, this.floor);
     this.crystalArt.clear();
+    this.wallCrystals = new Set(this.dungeon.crystals.filter((cr) => cr.mount === 'wall').map((cr) => `${cr.x},${cr.y}`));
     this.rng = createRng(this.seed + this.floor * 101);
     this.bossDefeated = false;
     this.explored.clear();
@@ -323,6 +327,7 @@ export class Game {
       const ramp = CRYSTALS[cr.color];
       this.effects.emit(pos.x + (Math.random() - 0.5) * 10, pos.y - 4 - Math.random() * cr.size * 5, 1, { colors: [ramp[3], ramp[2], ramp[1]], speed: 5, spread: 1.2, max: 1.6, gravity: -4 });
     }
+    if (this.dungeon.biome === 'lava') this.updateLavaSparks(dt);
     for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
     this.updateGlitter(dt);
 
@@ -475,6 +480,32 @@ export class Game {
       const x = p.x + (Math.random() - 0.5) * W * 0.9, y = p.y + (Math.random() - 0.5) * H * 0.9;
       if (isWalkable(this.dungeon, Math.floor(x / T), Math.floor(y / T))) this.effects.mote(x, y, colors, 0.45, false, 3, 4.5);
     }
+  }
+
+  /** Lava cracks near the player spit small sparks that rise and cool down. */
+  private updateLavaSparks(dt: number): void {
+    const p = this.player;
+    const tx0 = Math.floor((p.x - W * 0.6) / T), ty0 = Math.floor((p.y - H * 0.6) / T);
+    for (let ty = ty0; ty < ty0 + (H * 1.2) / T; ty++) for (let tx = tx0; tx < tx0 + (W * 1.2) / T; tx++) {
+      if (Math.random() > dt * 0.9 || !this.isLavaCrack(tx, ty)) continue;
+      this.effects.emit(tx * T + 8, ty * T + 8, 1, { colors: ['#fff0a0', '#ff7a2a', '#b02a10'], speed: 18, spread: 0.9, max: 1.1, gravity: -12 });
+    }
+  }
+
+  private isLavaCrack(tx: number, ty: number): boolean {
+    const d = this.dungeon;
+    if (tileAt(d, tx, ty) === TILE_WALL) return false;
+    const nearWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(d, tx + dx, ty + dy) !== 1);
+    return hasLavaCrack(tx, ty, nearWall);
+  }
+
+  /** Wall faces with a fountain (never behind a wall crystal). Only the ice cave and the lava pit have them. */
+  private fountainAt(tx: number, ty: number): boolean {
+    return this.look.fountain !== 'none' && hasFountain(tx, ty, this.floor) && !this.wallCrystals.has(`${tx},${ty}`);
+  }
+
+  private get look(): BiomeLook {
+    return BIOME_LOOKS[this.dungeon.biome];
   }
 
   private emitGlitter(x: number, y: number, glow: Glow, dt: number, spread: number): void {
@@ -700,7 +731,7 @@ export class Game {
       this.floor++;
       this.enterFloor();
       this.save();
-      this.say(`Etage ${this.floor}`);
+      this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`);
     }
   }
 
@@ -746,8 +777,10 @@ export class Game {
       }
       if (tileAt(d, tx, ty + 1) !== TILE_WALL) {
         drawSprite(c, 'wall_mid', sx + 8, sy + 16);
+        const look = this.look;
         const h = hash(tx, ty) % 23;
-        if (h < 3 && tx % 3 !== 1) drawSprite(c, ['wall_banner_red', 'wall_banner_blue', 'wall_banner_green'][h], sx + 8, sy + 16);
+        if (this.fountainAt(tx, ty)) drawSprite(c, `wall_fountain_mid_${look.fountain}_anim`, sx + 8, sy + 16, this.time * 6 + tx);
+        else if (look.fountain === 'none' && h < 3 && tx % 3 !== 1) drawSprite(c, ['wall_banner_red', 'wall_banner_blue', 'wall_banner_green'][h], sx + 8, sy + 16);
         continue;
       }
       let near = false;
@@ -761,9 +794,11 @@ export class Game {
       if (tileAt(d, tx, ty - 1) !== TILE_WALL) c.fillRect(sx, sy, T, 2);
       if (tileAt(d, tx, ty + 2) !== TILE_WALL && tileAt(d, tx, ty + 1) === TILE_WALL) c.fillRect(sx, sy + T - 2, T, 2);
     }
+    this.tintBiome(cam, x0, y0);
     // darker stone, so the neon crystals and torches stand out
     c.fillStyle = 'rgba(6, 3, 16, 0.32)';
     c.fillRect(0, 0, W, H);
+    this.drawBiomeDecor(cam, x0, y0, false);
     const crystals = d.crystals.filter((cr) => { const b = crystalBase(cr); return b.x - cam.x > -24 && b.x - cam.x < W + 24 && b.y - cam.y > -8 && b.y - cam.y < H + 40; });
     for (const cr of crystals) if (cr.mount === 'wall') this.drawCrystalCluster(cr, cam);
     for (const t of d.torches) this.drawTorch(t.x * T + 8 - cam.x, t.y * T + 6 - cam.y);
@@ -790,12 +825,13 @@ export class Game {
     for (const s of this.shots) this.drawShot(s, s.x - cam.x, s.y - cam.y);
     for (const coin of this.coins) drawSprite(c, art('coin'), coin.x - cam.x, coin.y - cam.y + 4, this.time * 10);
 
-    const lights: Light[] = [{ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 120, color: '#ffe3b0', strength: 0.6 }];
+    const look = this.look;
+    const lights: Light[] = [{ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 120, color: look.playerLight, strength: 0.6 }];
     const held = this.activeItem();
     if (held && defOf(held).element === 'shock') lights.push({ x: p.x + Math.cos(p.aim) * 6 - cam.x, y: p.y - 26 - cam.y, radius: 26, color: '#bfe9ff', strength: 0.9, flicker: 0.35 });
     const shine = bestShine(wornArmor(this.backpack));
     if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
-    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: '#ff8a3d', strength: 1.1, flicker: 0.3, bloom: 0.8 });
+    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: look.torchLight, strength: 1.1, flicker: 0.3, bloom: 0.8 });
     for (const cr of crystals) {
       const b = crystalBase(cr);
       const pulse = crystalPulse(this.time, cr.x * 131 + cr.y);
@@ -823,8 +859,10 @@ export class Game {
       if (e.def.id === 'slime') lights.push({ x: e.x - cam.x, y: e.y - 6 - cam.y, radius: 20, color: '#6be07a', strength: 0.6 });
       if (e.status.burn > 0) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, radius: 26, color: '#ff8a3d', strength: 0.9, flicker: 0.3 });
     }
-    this.lighting.render(c, lights, this.time, 0.9);
+    this.biomeLights(lights, cam, x0, y0);
+    this.lighting.render(c, lights, this.time, 0.9, look.dark);
     this.drawShafts(cam, x0, y0);
+    this.drawBiomeDecor(cam, x0, y0, true);
     // the crystals glow by themselves: add their colors once more on top of the darkness
     c.globalCompositeOperation = 'lighter';
     for (const cr of crystals) {
@@ -837,6 +875,7 @@ export class Game {
     this.effects.drawParticles(c, cam.x, cam.y);
     this.effects.drawMotes(c, this.time, cam.x, cam.y);
     this.drawDust(cam);
+    this.drawAmbient(cam);
     c.drawImage(this.vignette(), 0, 0);
     this.effects.drawTexts(c, cam.x, cam.y);
     if (this.scene === 'explore') {
@@ -890,9 +929,10 @@ export class Game {
       const k = shaftStrength(this.time, tx, ty);
       const top = ty * T - cam.y - 6, x = tx * T + 8 - cam.x, len = 64, slant = 30;
       const g = c.createLinearGradient(x, top, x + slant, top + len);
-      g.addColorStop(0, `rgba(190,220,255,${0.1 * k})`);
-      g.addColorStop(0.6, `rgba(150,190,255,${0.045 * k})`);
-      g.addColorStop(1, 'rgba(150,190,255,0)');
+      const [sr, sg, sb] = this.look.shaft;
+      g.addColorStop(0, `rgba(${sr},${sg},${sb},${0.1 * k})`);
+      g.addColorStop(0.6, `rgba(${sr - 40},${sg - 30},${sb},${0.045 * k})`);
+      g.addColorStop(1, `rgba(${sr - 40},${sg - 30},${sb},0)`);
       c.fillStyle = g;
       // a wide faint beam and a narrow bright core, so the edges look soft
       for (const [l, r] of [[-7, 8], [-3, 4]]) {
@@ -901,7 +941,7 @@ export class Game {
         c.closePath(); c.fill();
       }
       // a pool of light where the shaft meets the floor
-      c.fillStyle = `rgba(170,205,255,${0.06 * k})`;
+      c.fillStyle = `rgba(${sr - 20},${sg - 15},${sb},${0.06 * k})`;
       c.beginPath(); c.ellipse(Math.round(x + slant * 0.8), Math.round(top + len * 0.85), 13, 5, 0, 0, Math.PI * 2); c.fill();
       // dust specks dance in the beam
       for (let i = 0; i < 5; i++) {
@@ -917,7 +957,7 @@ export class Game {
   /** Three layers of dust drift at different speeds as the camera moves, so the room feels deep. */
   private drawDust(cam: { x: number; y: number }): void {
     const c = this.ctx;
-    c.fillStyle = '#d8d0ff';
+    c.fillStyle = this.look.dust;
     DUST_LAYERS.forEach((layer, li) => {
       for (let i = 0; i < layer.count; i++) {
         const s = dustSpeck(li, i, this.time, cam.x, cam.y, W, H);
@@ -926,6 +966,131 @@ export class Game {
       }
     });
     c.globalAlpha = 1;
+  }
+
+  /** Washes floor and walls in the biome's color: icy blue or glowing red. Stone stays as it is. */
+  private tintBiome(cam: { x: number; y: number }, x0: number, y0: number): void {
+    const look = this.look;
+    if (look.tint === '#ffffff') return;
+    const c = this.ctx;
+    const d = this.dungeon;
+    // only the drawn tiles: floor, wall faces and the wall tops next to them, never the black rock
+    const drawn = (tx: number, ty: number) => {
+      for (let oy = -1; oy <= 2; oy++) for (let ox = -1; ox <= 1; ox++) if (tileAt(d, tx + ox, ty + oy) !== TILE_WALL) return true;
+      return false;
+    };
+    for (const [mode, color] of [['multiply', look.tint], ['screen', look.lift]] as const) {
+      c.globalCompositeOperation = mode;
+      c.fillStyle = color;
+      for (let ty = y0; ty < y0 + H / T + 3; ty++) for (let tx = x0; tx < x0 + W / T + 3; tx++) {
+        if (drawn(tx, ty)) c.fillRect(tx * T - cam.x, ty * T - cam.y, T, T);
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  /**
+   * Biome details on the visible tiles. Before the lighting: frost on the floor, icicles under ice
+   * walls, dark lava cracks. After the lighting (`glow`): the hot cores of lava cracks and magma seams
+   * glow additively in the dark.
+   */
+  private drawBiomeDecor(cam: { x: number; y: number }, x0: number, y0: number, glow: boolean): void {
+    const c = this.ctx;
+    const d = this.dungeon;
+    if (d.biome === 'stone') return;
+    if (glow) c.globalCompositeOperation = 'lighter';
+    for (let ty = y0; ty < y0 + H / T + 3; ty++) for (let tx = x0; tx < x0 + W / T + 3; tx++) {
+      const sx = tx * T - cam.x, sy = ty * T - cam.y;
+      const tile = tileAt(d, tx, ty);
+      if (glow && tile === TILE_WALL && tileAt(d, tx, ty + 1) !== TILE_WALL && this.fountainAt(tx, ty)) {
+        // the water or lava stream shines through the darkness, bright drops run down it
+        const colors = this.look.fountain === 'red' ? LAVA_COLORS : FROST_COLORS;
+        const flow = Math.floor(this.time * 10) % 4;
+        for (let y = 5; y < 12; y++) {
+          c.globalAlpha = (y - 5) % 4 === flow ? 0.9 : 0.45;
+          c.fillStyle = colors[(y - 5) % 4 === flow ? 2 : 1];
+          c.fillRect(sx + 7, sy + y, 2, 1);
+        }
+        c.globalAlpha = 0.5;
+        c.fillStyle = colors[1];
+        c.fillRect(sx + 4, sy + 12, 8, 1);
+        c.fillRect(sx + 3, sy + 13, 10, 1);
+        c.globalAlpha = 1;
+      }
+      if (d.biome === 'ice') {
+        if (glow) continue;
+        if (tile === TILE_WALL && tileAt(d, tx, ty + 1) !== TILE_WALL) {
+          for (const [ix, len] of icicles(tx, ty)) for (let k = 0; k < len; k++) {
+            c.fillStyle = k === 0 ? '#f2fbff' : k === len - 1 ? '#4a7fae' : '#a9dcff';
+            c.fillRect(sx + ix, sy + T + k, k < len - 1 ? 2 - Math.floor(k / 2) || 1 : 1, 1);
+          }
+        } else if (tile !== TILE_WALL) {
+          const nearWall = tileAt(d, tx, ty - 1) === TILE_WALL || tileAt(d, tx - 1, ty) === TILE_WALL || tileAt(d, tx + 1, ty) === TILE_WALL;
+          const frost = frostAt(tx, ty, nearWall);
+          if (frost < 0) continue;
+          const ox = 1 + (hash(tx, ty) % 4), oy = tileAt(d, tx, ty - 1) === TILE_WALL ? 0 : 1 + (hash(ty, tx) % 7);
+          for (const [px, py, k] of FROST[frost]) { c.fillStyle = FROST_COLORS[k]; c.fillRect(sx + ox + px, sy + oy + py, 1, 1); }
+        }
+        continue;
+      }
+      // lava
+      if (tile === TILE_WALL && tileAt(d, tx, ty + 1) !== TILE_WALL && hasMagmaSeam(tx, ty)) {
+        const k = lavaGlow(this.time, tx, ty);
+        c.globalAlpha = glow ? 0.55 * k : 1;
+        const x = sx + 3 + (hash(tx, ty) % 8);
+        for (let i = 0; i < 9; i++) {
+          c.fillStyle = glow ? LAVA_COLORS[i % 3 === 1 ? 2 : 1] : LAVA_COLORS[0];
+          c.fillRect(x + Math.round(Math.sin(i * 1.3 + tx) * 1.5), sy + 4 + i, 1, 1);
+        }
+        c.globalAlpha = 1;
+      } else if (this.isLavaCrack(tx, ty)) {
+        const k = lavaGlow(this.time, tx, ty);
+        const flip = (hash(tx, ty) & 1) === 1;
+        for (const [px, py, heat] of LAVA_CRACK) {
+          if (glow && heat === 0) continue;
+          c.globalAlpha = glow ? (heat === 2 ? 0.9 : 0.6) * k : 1;
+          c.fillStyle = glow ? LAVA_COLORS[heat] : heat === 0 ? '#1a0604' : LAVA_COLORS[0];
+          c.fillRect(sx + 2 + (flip ? 10 - px : px), sy + 3 + py, 1, 1);
+        }
+        c.globalAlpha = 1;
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  /** Lights that belong to the biome: lava cracks glow orange, fountains cast cold blue or hot red light. */
+  private biomeLights(lights: Light[], cam: { x: number; y: number }, x0: number, y0: number): void {
+    const d = this.dungeon;
+    const look = this.look;
+    if (d.biome === 'stone') return;
+    for (let ty = y0; ty < y0 + H / T + 3; ty++) for (let tx = x0; tx < x0 + W / T + 3; tx++) {
+      const sx = tx * T - cam.x, sy = ty * T - cam.y;
+      if (tileAt(d, tx, ty) === TILE_WALL) {
+        if (tileAt(d, tx, ty + 1) !== TILE_WALL && this.fountainAt(tx, ty)) {
+          lights.push({ x: sx + 8, y: sy + 20, radius: 52, color: look.fountain === 'red' ? '#ff5a1f' : '#5bc8ff', strength: 0.8, flicker: 0.12 });
+        }
+        continue;
+      }
+      if (d.biome === 'lava' && this.isLavaCrack(tx, ty)) {
+        lights.push({ x: sx + 8, y: sy + 8, radius: 34, color: '#ff5a1f', strength: 0.5 + 0.5 * lavaGlow(this.time, tx, ty), bloom: 0.5 });
+      }
+    }
+  }
+
+  /** Snow falls through the ice cave, embers rise through the lava pit. */
+  private drawAmbient(cam: { x: number; y: number }): void {
+    const kind = this.look.ambient;
+    if (kind === 'none') return;
+    const c = this.ctx;
+    if (kind === 'embers') c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < AMBIENT_COUNT[kind]; i++) {
+      const s = ambientSpeck(kind, i, this.time, cam.x, cam.y, W, H);
+      c.globalAlpha = s.alpha;
+      c.fillStyle = kind === 'snow' ? (s.size === 2 ? '#ffffff' : '#cfe8ff') : EMBER_COLORS[s.hot];
+      c.fillRect(Math.round(s.x), Math.round(s.y), s.size, s.size);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
   }
 
   /** The dark edge around the screen, drawn once and cached. */
@@ -1246,6 +1411,7 @@ export class Game {
     this.text(`${Math.max(0, Math.ceil(p.hp))}/${p.maxHp}`, 10, 23, '#ffffff', 'left', 6);
     this.text(`${p.gold}G`, 112, 23, '#ffd166', 'right', 6);
     this.text(`Etage ${this.floor}`, W - 6, 12, '#c9cfdd', 'right', 6);
+    this.text(BIOME_NAMES[this.dungeon.biome], W - 6, 21, this.dungeon.biome === 'ice' ? '#a9dcff' : this.dungeon.biome === 'lava' ? '#ff9a5a' : '#8a8fa8', 'right', 5);
     const boss = this.enemies.find((e) => e.alive && e.def.boss && e.aggro);
     if (boss) {
       const w = 180, x = W / 2 - w / 2;

@@ -145,12 +145,12 @@ export class Lighting {
     this.ctx = this.canvas.getContext('2d')!;
   }
 
-  render(target: CanvasRenderingContext2D, lights: Light[], time: number, darkness = 0.93): void {
+  render(target: CanvasRenderingContext2D, lights: Light[], time: number, darkness = 0.93, dark: [number, number, number] = [4, 2, 12]): void {
     const c = this.ctx;
     const { width, height } = this.canvas;
     c.globalCompositeOperation = 'source-over';
     c.clearRect(0, 0, width, height);
-    c.fillStyle = `rgba(4, 2, 12, ${darkness})`;
+    c.fillStyle = `rgba(${dark[0]}, ${dark[1]}, ${dark[2]}, ${darkness})`;
     c.fillRect(0, 0, width, height);
     c.globalCompositeOperation = 'destination-out';
     for (const light of lights) {

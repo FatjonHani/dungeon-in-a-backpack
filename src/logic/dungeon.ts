@@ -1,6 +1,7 @@
 import { createRng, type Rng } from './rng';
 import { cellsOf, rotateTimes, SHAPES, TETROMINOES, type ShapeName } from './shapes';
 import type { EnemyId } from './combat';
+import { BIOME_CRYSTALS, biomeForFloor, type BiomeId } from './biome';
 
 /**
  * A dungeon floor is built like a Tetris board: rooms are block shapes packed into a coarse grid.
@@ -31,6 +32,7 @@ export type CrystalSpot = { x: number; y: number; room: number; color: CrystalCo
 export type Dungeon = {
   seed: number;
   floor: number;
+  biome: BiomeId;
   gridWidth: number;
   gridHeight: number;
   width: number;
@@ -196,7 +198,7 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
     else { set(sx * ROOM_TILES + mid - 1, sy * ROOM_TILES, TILE_DOOR); set(sx * ROOM_TILES + mid, sy * ROOM_TILES, TILE_DOOR); }
   }
 
-  const dungeon: Dungeon = { seed, floor, gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], crystals: [], start: { x: 0, y: 0 } };
+  const dungeon: Dungeon = { seed, floor, biome: biomeForFloor(floor), gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], crystals: [], start: { x: 0, y: 0 } };
 
   // spawn points away from doors
   const used = new Set<string>();
@@ -239,11 +241,14 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
   return dungeon;
 }
 
-/** Color of a room's crystals: the start glows calm blue, the boss room ruby red, the rest is random. */
+/**
+ * Color of a room's crystals: the start glows calm blue, the boss room ruby red, the rest is random
+ * from the biome's colors (ice mostly blue, lava mostly red).
+ */
 export function roomCrystalColor(d: Dungeon, room: Room): CrystalColor {
   if (room.role === 'start' || room.role === 'checkpoint') return 'crystal';
   if (room.role === 'boss') return 'ruby';
-  return createRng(d.seed * 104729 + d.floor * 613 + room.id * 31).pick(CRYSTAL_COLORS);
+  return createRng(d.seed * 104729 + d.floor * 613 + room.id * 31).pick(BIOME_CRYSTALS[d.biome] ?? CRYSTAL_COLORS);
 }
 
 /**
