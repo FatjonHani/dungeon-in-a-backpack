@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-20 – Day 10: ice cave and lava pit (bigger floors part 1)
+
+- The core parts of #26 are done, so the next core issue is #16 part 1. It has three pieces: two new biomes, variation inside a biome, and bigger floors. Today: the two new biomes, because they change the look of the game the most. Before, every floor was the same stone dungeon.
+- Floors now switch biome as you go deeper: floor 1 is the stone dungeon, floor 2 the ice cave, floor 3 the lava pit, then the cycle starts again. The HUD shows the biome name under the floor number, and taking the stairs says which biome you entered.
+- Ice cave: floor and walls are washed in icy blue, the darkness between the lights is deep blue, the knight's light is cold white, snow falls through the rooms in two layers, frost (patches, snow flakes, glassy streaks) covers the floor and gathers at the foot of walls, icicles hang from the walls, and wall fountains pour glowing blue water that lights the room around them. Crystals in normal rooms are mostly crystal blue.
+- Lava pit: everything glows red and orange, the darkness is a deep ember red, glowing lava cracks in the floor pulse slowly, light up their surroundings and spit sparks, magma seams glow in the walls, embers rise and flicker through the air, light shafts turn into orange heat haze and the wall fountains pour lava. Crystals are mostly ruby red.
+- The stone dungeon looks exactly as before. Rooms, doors and spawns do not change: the biome only decides the look and the crystal colors.
+- The rules live in `src/logic/biome.ts` (which biome a floor has, names, crystal colors) and `src/render/biomes.ts` (colors, lights, details and ambient particles as pure functions). The tint is only applied to visible tiles, never to the black rock.
+- New unit tests: the biome cycle, every biome has a name and a look, the dungeon stores its biome and colors its crystals from it, ice has more blue and lava more red crystals than stone, lava cracks never sit at walls and glow between 0.45 and 1, frost grows thicker at walls, fountains never sit in a torch column, every detail pixel stays inside its tile, snow falls, embers rise and all ambient particles stay on screen.
+- Still missing from #16 part 1: bigger floors with more rooms, corridors and dead ends with loot, and more variation inside one biome (columns, crates, skulls, more tile sets). Enemies per biome are not done yet either.
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. JavaScript bundle 33.5 kB → 35.9 kB gzip.
+
 ## 2026-12-19 – Day 9: depth, shadows and light shafts (premium look part 4)
 
 - Issue #26 is still first in the core list. Today: part 4, depth, the last core part of the premium look. Before, the rooms looked flat: characters and chests stood on the floor without a shadow, walls did not darken the floor in front of them and every floor tile looked alike.
