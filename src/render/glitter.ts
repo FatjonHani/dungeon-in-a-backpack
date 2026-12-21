@@ -33,6 +33,8 @@ const OWN_GLOW: Record<string, string[]> = {
 export type Glow = { colors: string[]; rank: number };
 
 export const CHEST_GLOW: Glow = { colors: ['#fff7c2', '#ffd166', '#c9962e'], rank: 2 };
+/** Treasure chests in dead ends glitter epic purple, so they stand out from normal chests. */
+export const TREASURE_GLOW: Glow = { colors: RARITY_GLOW.epic, rank: 3 };
 export const CHECKPOINT_GLOW: Glow = { colors: ['#e8ffff', '#7ff3ff', '#2c8fbf'], rank: 2 };
 /** Fairy dust drifting through the dungeon light: crystal blue, ruby red, toxic green and a warm white. */
 export const FAIRY_DUST: string[][] = [

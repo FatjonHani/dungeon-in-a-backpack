@@ -16,7 +16,7 @@ export type RoomRole = 'start' | 'normal' | 'checkpoint' | 'boss';
 export type Room = { id: number; shape: ShapeName; cells: Array<[number, number]>; role: RoomRole; distance: number };
 export type Spawn =
   | { kind: 'enemy'; enemy: EnemyId; x: number; y: number; room: number }
-  | { kind: 'chest'; x: number; y: number; room: number }
+  | { kind: 'chest'; x: number; y: number; room: number; treasure?: boolean }
   | { kind: 'checkpoint'; x: number; y: number; room: number }
   | { kind: 'stairs'; x: number; y: number; room: number };
 
@@ -62,6 +62,23 @@ export function roomAtTile(d: Dungeon, x: number, y: number): number {
   const gy = Math.floor(y / ROOM_TILES);
   if (gx < 0 || gy < 0 || gx >= d.gridWidth || gy >= d.gridHeight) return -1;
   return d.cellRoom[gy * d.gridWidth + gx];
+}
+
+/**
+ * Floors grow as you go deeper: 5×4 coarse cells on floor 1, then 6×4, 6×5, 7×5 and 7×6 from
+ * floor 5 on. More cells means more rooms, more enemies and more dead ends to explore.
+ */
+const GRID_SIZES: Array<[number, number]> = [[5, 4], [6, 4], [6, 5], [7, 5], [7, 6]];
+export function floorGridSize(floor: number): { width: number; height: number } {
+  const [width, height] = GRID_SIZES[Math.max(0, Math.min(GRID_SIZES.length - 1, Math.floor(floor) - 1))];
+  return { width, height };
+}
+
+/** Rooms with exactly one door (never the start or the boss room): dead ends that hide a treasure chest. */
+export function deadEndRooms(d: Pick<Dungeon, 'rooms' | 'doors'>): Room[] {
+  const doorCount = new Map<number, number>();
+  for (const { a, b } of d.doors) { doorCount.set(a, (doorCount.get(a) ?? 0) + 1); doorCount.set(b, (doorCount.get(b) ?? 0) + 1); }
+  return d.rooms.filter((r) => r.role === 'normal' && doorCount.get(r.id) === 1);
 }
 
 const SMALL_ROOMS: ShapeName[] = ['BAR2', 'DOT'];
@@ -125,7 +142,7 @@ function bfs(graph: Map<number, Set<number>>, start: number, allowed?: Set<strin
 
 const key = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
-export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeight = 4): Dungeon {
+export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSize(floor).width, gridHeight = floorGridSize(floor).height): Dungeon {
   const rng = createRng(seed * 7919 + floor);
   let { cellRoom, rooms } = packRooms(rng, gridWidth, gridHeight);
   let graph = neighbours(rooms, cellRoom, gridWidth, gridHeight);
@@ -217,6 +234,7 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
   const startCell = rooms[startRoom].cells[0];
   dungeon.start = { x: startCell[0] * ROOM_TILES + mid, y: startCell[1] * ROOM_TILES + mid };
   used.add(`${dungeon.start.x},${dungeon.start.y}`);
+  const deadEnds = new Set(deadEndRooms(dungeon).map((r) => r.id));
   const normalEnemies: EnemyId[] = floor === 1 ? ['slime', 'slime', 'skeleton', 'pumpkin'] : ['slime', 'skeleton', 'pumpkin', 'zombie'];
   for (const room of rooms) {
     if (room.role === 'start' || room.role === 'checkpoint') dungeon.spawns.push({ kind: 'checkpoint', ...freeTile(room), room: room.id });
@@ -227,9 +245,11 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = 5, gridHeig
       continue;
     }
     if (room.role === 'start') continue;
-    const count = Math.min(room.cells.length, rng.int(1, 2) + (floor > 2 ? 1 : 0));
+    // a treasure in a dead end is always guarded by one extra enemy
+    const count = Math.min(room.cells.length, rng.int(1, 2) + (floor > 2 ? 1 : 0)) + (deadEnds.has(room.id) ? 1 : 0);
     for (let i = 0; i < count; i++) dungeon.spawns.push({ kind: 'enemy', enemy: rng.pick(normalEnemies), ...freeTile(room), room: room.id });
-    if (rng.chance(0.55)) dungeon.spawns.push({ kind: 'chest', ...freeTile(room), room: room.id });
+    if (deadEnds.has(room.id)) dungeon.spawns.push({ kind: 'chest', ...freeTile(room), room: room.id, treasure: true });
+    else if (rng.chance(0.55)) dungeon.spawns.push({ kind: 'chest', ...freeTile(room), room: room.id });
   }
 
   // torches on walls that face down into a room
