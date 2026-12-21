@@ -15,7 +15,7 @@ import { drawCrystal, TitleScreen } from './title';
 import { DETAIL_COLORS, DETAIL_PIXELS, DUST_LAYERS, dustSpeck, floorDetail, hasShaft, shadowSize, shaftStrength, wallShade } from '../render/depth';
 import { BIOME_NAMES } from '../logic/biome';
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, type BiomeLook } from '../render/biomes';
-import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
+import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
 export const H = 216;
@@ -29,7 +29,7 @@ type Enemy = {
   state: EnemyState; stateT: number; attackCd: number; tx: number; ty: number; wait: number;
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
 };
-type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; room: number; opened: boolean };
+type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
@@ -139,7 +139,7 @@ export class Game {
       if (s.kind === 'enemy') {
         const stats = scaleEnemy(ENEMIES[s.enemy], this.floor);
         this.enemies.push({ id: id++, def: stats.def, x, y, room: s.room, alive: true, hp: stats.hp, maxHp: stats.hp, damage: stats.damage, armor: stats.armor, cooldown: stats.cooldown, state: 'idle', stateT: 0, attackCd: 1, tx: x, ty: y, wait: Math.random() * 2, vx: 0, vy: 0, flip: false, moving: false, flash: 0, status: { burn: 0, poison: 0, slow: 0 }, dotT: 0, aggro: false });
-      } else this.props.push({ kind: s.kind, x, y, room: s.room, opened: false });
+      } else this.props.push({ kind: s.kind, x, y, room: s.room, opened: false, treasure: s.kind === 'chest' && s.treasure });
     }
     this.player.x = this.dungeon.start.x * T + T / 2;
     this.player.y = this.dungeon.start.y * T + T - 2;
@@ -472,7 +472,7 @@ export class Game {
     }
     for (const pr of this.props) {
       if (!near(pr.x, pr.y)) continue;
-      if (pr.kind === 'chest' && !pr.opened) this.emitGlitter(pr.x, pr.y - 6, CHEST_GLOW, dt, 8);
+      if (pr.kind === 'chest' && !pr.opened) this.emitGlitter(pr.x, pr.y - 6, pr.treasure ? TREASURE_GLOW : CHEST_GLOW, dt, pr.treasure ? 10 : 8);
       if (pr.kind === 'checkpoint') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
     }
     if (Math.random() < dt * 5) {
@@ -715,9 +715,11 @@ export class Game {
     if (!prop) return;
     if (prop.kind === 'chest' && !prop.opened) {
       prop.opened = true;
-      this.effects.emit(prop.x, prop.y - 8, 24, { colors: ['#fff7c2', '#ffd166', '#c9962e'], speed: 40, gravity: 60 });
-      this.effects.glowBurst(prop.x, prop.y - 8, CHEST_GLOW.colors, 16);
-      this.giveLoot('chest', prop);
+      const glow = prop.treasure ? TREASURE_GLOW : CHEST_GLOW;
+      this.effects.emit(prop.x, prop.y - 8, prop.treasure ? 40 : 24, { colors: glow.colors, speed: prop.treasure ? 55 : 40, gravity: 60 });
+      this.effects.glowBurst(prop.x, prop.y - 8, glow.colors, prop.treasure ? 26 : 16);
+      if (prop.treasure) { this.effects.addShake(2); this.say('Schatzkiste!'); }
+      this.giveLoot(prop.treasure ? 'treasure' : 'chest', prop);
     } else if (prop.kind === 'checkpoint') {
       this.player.hp = this.player.maxHp;
       this.checkpoint = { x: prop.x, y: prop.y + 10 };
@@ -841,7 +843,7 @@ export class Game {
     for (const pr of this.props) {
       if (pr.kind === 'checkpoint') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
-      if (pr.kind === 'chest' && !pr.opened) lights.push({ x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 22, color: '#ffd166', strength: 0.7, flicker: 0.1 });
+      if (pr.kind === 'chest' && !pr.opened) lights.push(pr.treasure ? { x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 28, color: TREASURE_GLOW.colors[1], strength: 0.7, flicker: 0.15 } : { x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 22, color: '#ffd166', strength: 0.7, flicker: 0.1 });
     }
     for (const u of this.upgrades) lights.push({ x: u.x - cam.x, y: u.y - u.z - 8 - cam.y, radius: 34, color: '#ffd166', strength: 1.2, flicker: 0.2 });
     for (const dr of this.drops) {
@@ -1364,7 +1366,11 @@ export class Game {
 
   private drawProp(pr: Prop, x: number, y: number): void {
     if (pr.kind !== 'stairs') this.shadow(x, y, 16);
-    if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
+    if (pr.kind === 'chest' && pr.treasure && !pr.opened) {
+      // treasure chests shimmer purple and gold, the tint breathes so they catch the eye
+      const pulse = 0.35 + 0.15 * Math.sin(this.time * 4 + pr.x);
+      drawSpriteTinted(this.ctx, art('chest'), x, y, TREASURE_GLOW.colors[1], pulse, 0);
+    } else if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
     if (pr.kind === 'checkpoint') {
       drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
     }
@@ -1756,7 +1762,7 @@ export class Game {
     const d = this.dungeon;
     c.fillStyle = 'rgba(4,2,12,0.88)'; c.fillRect(0, 0, W, H);
     this.text(`KARTE  Etage ${this.floor}`, W / 2, 18, '#ffd166', 'center');
-    const cs = 30;
+    const cs = Math.min(30, Math.floor((W - 24) / d.gridWidth), Math.floor((H - 44) / d.gridHeight));
     const ox = Math.round(W / 2 - (d.gridWidth * cs) / 2), oy = 34;
     const here = roomAtTile(d, Math.floor(this.player.x / T), Math.floor((this.player.y - 4) / T));
     for (const room of d.rooms) {
@@ -1771,7 +1777,7 @@ export class Game {
     }
     for (const pr of this.props) {
       if (!this.explored.has(pr.room)) continue;
-      c.fillStyle = pr.kind === 'checkpoint' ? '#7ff3ff' : pr.kind === 'stairs' ? '#b78aff' : pr.opened ? '#5a4a30' : '#ffd166';
+      c.fillStyle = pr.kind === 'checkpoint' ? '#7ff3ff' : pr.kind === 'stairs' ? '#b78aff' : pr.opened ? '#5a4a30' : pr.treasure ? '#c06bff' : '#ffd166';
       c.fillRect(Math.round(ox + (pr.x / (T * 8)) * cs) - 2, Math.round(oy + (pr.y / (T * 8)) * cs) - 2, 4, 4);
     }
     for (const e of this.enemies) if (e.alive && e.def.boss && this.explored.has(e.room)) { c.fillStyle = '#ff4d3d'; c.fillRect(Math.round(ox + (e.x / (T * 8)) * cs) - 3, Math.round(oy + (e.y / (T * 8)) * cs) - 3, 6, 6); }

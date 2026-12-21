@@ -89,8 +89,8 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/combat.ts` | Enemy definitions (stats, speed, reach, warning time) and scaling per floor |
 | `src/logic/weapons.ts` | Hand profiles (swing, thrust, shoot, cast, block, drink), hit tests, damage, blocking, elements |
 | `src/logic/biome.ts` | Which biome a floor has (stone, ice, lava), biome names and crystal colors |
-| `src/logic/dungeon.ts` | Floor generation from block shaped rooms, torches and neon crystal clusters |
-| `src/logic/loot.ts` | What chests, enemies and bosses drop |
+| `src/logic/dungeon.ts` | Floor generation from block shaped rooms (grid grows per floor), treasure chests in dead ends, torches and neon crystal clusters |
+| `src/logic/loot.ts` | What chests, treasure chests, enemies and bosses drop |
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
 | `src/game/title.ts` | Title screen: neon letters, crystals, fairy dust and embers |
 | `src/render/neon.ts` | Pure pixel helpers for neon letters (glow palette, cracks, flicker), crystal colors, cluster shapes and pulse |

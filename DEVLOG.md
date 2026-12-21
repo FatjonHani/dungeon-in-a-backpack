@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-21 – Day 11: bigger floors and treasure in dead ends (bigger floors part 2)
+
+- #16 part 1 is still the first open core issue. Yesterday brought the two new biomes; today the second piece: bigger floors. Before, every floor was the same 5×4 grid with about 6 rooms, so floor 10 felt as small as floor 1.
+- Floors now grow as you go deeper: 5×4 coarse cells on floor 1, 6×4 on floor 2, 6×5 on floor 3, 7×5 on floor 4 and 7×6 from floor 5 on. That means about 6 rooms on floor 1 and about 13 on floor 5, with more enemies, more chests and a longer way to the boss. Floor 1 stays exactly as big as before, so the start is not harder.
+- Dead ends now pay: every room with exactly one door (never the start or the boss room) hides a treasure chest. Treasure chests always hold two items, roll better materials than normal chests and give 18 to 32 gold. Each one is guarded by one extra enemy, so the reward comes with a risk.
+- Treasure chests look different: the chest shimmers purple with a breathing tint, gives off epic purple glitter, casts a purple light and opens with a bigger burst, a small screen shake and the text "Schatzkiste!". On the map they are purple dots.
+- The map scales its cells down so the bigger floors still fit on the screen.
+- The rules live in `src/logic/dungeon.ts` (`floorGridSize`, `deadEndRooms`) and `src/logic/loot.ts` (new loot source `treasure`).
+- New unit tests in `tests/floors.test.ts`: grid sizes per floor and never shrinking, the dungeon uses the size of its floor, floor 5 has clearly more rooms than floor 1, big floors stay fully reachable, dead ends have exactly one door, every dead end has exactly one treasure chest and at least two enemies, most floors have a dead end, treasure loot beats chest loot in gold and material, and no backpack upgrade from treasure on floor 1.
+- The metrics report now samples floors 1 to 5 and shows the rooms per floor size and the treasure chests per floor.
+- Still missing from #16 part 1: more variation inside one biome (columns, crates, skulls, more tile sets) and corridors between rooms.
+
+Metrics: no warnings before and after. Rooms per floor 6.3 → 9.3 on average (floor 1: 6.2, floor 5: 12.9), enemies 8.5 → 17.4, chests 3.3 → 6.1 (2.3 of them treasure chests), crystal clusters 19.7 → 29. The averages now include floor 5. Weapon balance unchanged. JavaScript bundle 35.9 kB → 36.3 kB gzip.
+
 ## 2026-12-20 – Day 10: ice cave and lava pit (bigger floors part 1)
 
 - The core parts of #26 are done, so the next core issue is #16 part 1. It has three pieces: two new biomes, variation inside a biome, and bigger floors. Today: the two new biomes, because they change the look of the game the most. Before, every floor was the same stone dungeon.
