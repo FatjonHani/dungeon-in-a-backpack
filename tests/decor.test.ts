@@ -36,16 +36,20 @@ describe('room themes and decorations', () => {
   });
 
   it('never puts solid decor on a door, a spawn, next to a spawn or outside its room', () => {
+    // collect problems instead of thousands of expect calls, so the test stays fast
+    const problems: string[] = [];
     for (const d of dungeons) {
       for (const o of d.decor) {
-        expect(tileAt(d, o.x, o.y)).toBe(TILE_FLOOR);
-        expect(roomAtTile(d, o.x, o.y)).toBe(o.room);
+        const where = `seed ${d.seed} floor ${d.floor} ${o.kind} at ${o.x},${o.y}`;
+        if (tileAt(d, o.x, o.y) !== TILE_FLOOR) problems.push(`${where}: not on floor`);
+        if (roomAtTile(d, o.x, o.y) !== o.room) problems.push(`${where}: outside its room`);
         if (!SOLID_DECOR.has(o.kind)) continue;
-        expect(isWalkable(d, o.x, o.y)).toBe(false);
-        for (const s of [...d.spawns, d.start]) expect(Math.max(Math.abs(s.x - o.x), Math.abs(s.y - o.y))).toBeGreaterThan(1);
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) expect(tileAt(d, o.x + dx, o.y + dy)).not.toBe(TILE_DOOR);
+        if (isWalkable(d, o.x, o.y)) problems.push(`${where}: does not block`);
+        if ([...d.spawns, d.start].some((s) => Math.max(Math.abs(s.x - o.x), Math.abs(s.y - o.y)) <= 1)) problems.push(`${where}: next to a spawn`);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tileAt(d, o.x + dx, o.y + dy) === TILE_DOOR) problems.push(`${where}: next to a door`);
       }
     }
+    expect(problems).toEqual([]);
   });
 
   it('leaves the start room without solid decor', () => {
