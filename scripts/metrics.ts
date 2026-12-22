@@ -57,7 +57,7 @@ for (const b of balance) {
   if (b.ttk.orc < 12) warnings.push(`${b.item} is too strong: kills the boss in ${b.ttk.orc}s (budget at least 12s)`);
 }
 
-let reachable = 0, rooms = 0, enemiesTotal = 0, chests = 0, crystals = 0, treasures = 0;
+let reachable = 0, rooms = 0, enemiesTotal = 0, chests = 0, crystals = 0, treasures = 0, columns = 0, crates = 0, skulls = 0;
 const roomsByFloor = [0, 0, 0, 0, 0];
 const SEEDS = 500;
 for (let seed = 1; seed <= SEEDS; seed++) {
@@ -69,6 +69,9 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   enemiesTotal += d.spawns.filter((s) => s.kind === 'enemy').length;
   chests += d.spawns.filter((s) => s.kind === 'chest').length;
   crystals += d.crystals.length;
+  columns += d.decor.filter((o) => o.kind === 'column').length;
+  crates += d.decor.filter((o) => o.kind === 'crate').length;
+  skulls += d.decor.filter((o) => o.kind === 'skull').length;
 }
 if (reachable < SEEDS) warnings.push(`${SEEDS - reachable} of ${SEEDS} dungeons have unreachable rooms`);
 
@@ -84,7 +87,7 @@ if (existsSync('dist/assets')) {
 const metrics = {
   generatedAt: new Date().toISOString(),
   balance,
-  dungeon: { seeds: SEEDS, reachablePercent: Math.round((reachable / SEEDS) * 1000) / 10, avgRooms: Math.round((rooms / SEEDS) * 10) / 10, avgEnemies: Math.round((enemiesTotal / SEEDS) * 10) / 10, avgChests: Math.round((chests / SEEDS) * 10) / 10, avgCrystals: Math.round((crystals / SEEDS) * 10) / 10, avgTreasureChests: Math.round((treasures / SEEDS) * 10) / 10, roomsByFloor: roomsByFloor.map((r) => Math.round(r * 10) / 10) },
+  dungeon: { seeds: SEEDS, reachablePercent: Math.round((reachable / SEEDS) * 1000) / 10, avgRooms: Math.round((rooms / SEEDS) * 10) / 10, avgEnemies: Math.round((enemiesTotal / SEEDS) * 10) / 10, avgChests: Math.round((chests / SEEDS) * 10) / 10, avgCrystals: Math.round((crystals / SEEDS) * 10) / 10, avgTreasureChests: Math.round((treasures / SEEDS) * 10) / 10, avgDecor: { columns: Math.round((columns / SEEDS) * 10) / 10, crates: Math.round((crates / SEEDS) * 10) / 10, skulls: Math.round((skulls / SEEDS) * 10) / 10 }, roomsByFloor: roomsByFloor.map((r) => Math.round(r * 10) / 10) },
   bundle,
   warnings,
 };
@@ -109,6 +112,7 @@ const md = [
   `- ${metrics.dungeon.avgRooms} rooms, ${metrics.dungeon.avgEnemies} enemies and ${metrics.dungeon.avgChests} chests on average`,
   `- ${metrics.dungeon.avgCrystals} glowing crystal clusters per floor on average`,
   `- ${metrics.dungeon.avgTreasureChests} treasure chests in dead ends per floor on average`,
+  `- Decorations per floor: ${metrics.dungeon.avgDecor.columns} columns, ${metrics.dungeon.avgDecor.crates} crates, ${metrics.dungeon.avgDecor.skulls} skulls`,
   `- Rooms per floor size: ${metrics.dungeon.roomsByFloor.map((r, i) => `floor ${i + 1}: ${r}`).join(', ')}`,
   '',
   '## Bundle size',

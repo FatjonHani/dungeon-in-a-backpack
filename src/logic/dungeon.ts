@@ -2,6 +2,7 @@ import { createRng, type Rng } from './rng';
 import { cellsOf, rotateTimes, SHAPES, TETROMINOES, type ShapeName } from './shapes';
 import type { EnemyId } from './combat';
 import { BIOME_CRYSTALS, biomeForFloor, type BiomeId } from './biome';
+import { placeDecor, solidTiles, SOLID_DECOR, type Decor } from './decor';
 
 /**
  * A dungeon floor is built like a Tetris board: rooms are block shapes packed into a coarse grid.
@@ -44,6 +45,9 @@ export type Dungeon = {
   spawns: Spawn[];
   torches: Array<{ x: number; y: number }>;
   crystals: CrystalSpot[];
+  /** Columns, crates and skulls; columns and crates block the tiles in `solid`. */
+  decor: Decor[];
+  solid: Set<number>;
   start: { x: number; y: number };
 };
 
@@ -53,7 +57,7 @@ export function tileAt(d: Dungeon, x: number, y: number): number {
 }
 
 export function isWalkable(d: Dungeon, x: number, y: number): boolean {
-  return tileAt(d, x, y) !== TILE_WALL;
+  return tileAt(d, x, y) !== TILE_WALL && !d.solid.has(y * d.width + x);
 }
 
 /** Which room (id) a tile belongs to, or -1. */
@@ -215,7 +219,7 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSi
     else { set(sx * ROOM_TILES + mid - 1, sy * ROOM_TILES, TILE_DOOR); set(sx * ROOM_TILES + mid, sy * ROOM_TILES, TILE_DOOR); }
   }
 
-  const dungeon: Dungeon = { seed, floor, biome: biomeForFloor(floor), gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], crystals: [], start: { x: 0, y: 0 } };
+  const dungeon: Dungeon = { seed, floor, biome: biomeForFloor(floor), gridWidth, gridHeight, width, height, tiles, cellRoom, rooms, doors, spawns: [], torches: [], crystals: [], decor: [], solid: new Set(), start: { x: 0, y: 0 } };
 
   // spawn points away from doors
   const used = new Set<string>();
@@ -258,6 +262,14 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSi
   }
 
   dungeon.crystals = placeCrystals(dungeon);
+  // decorations last; drop solid pieces again (newest first) if they would cut off any spawn
+  dungeon.decor = placeDecor(dungeon);
+  dungeon.solid = solidTiles(dungeon, dungeon.decor);
+  while (dungeon.solid.size && !allRoomsReachable(dungeon)) {
+    const last = dungeon.decor.map((o) => SOLID_DECOR.has(o.kind)).lastIndexOf(true);
+    dungeon.decor.splice(last, 1);
+    dungeon.solid = solidTiles(dungeon, dungeon.decor);
+  }
   return dungeon;
 }
 

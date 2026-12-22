@@ -1,6 +1,6 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
-import { generateDungeon, isWalkable, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
+import { generateDungeon, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
@@ -14,7 +14,8 @@ import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
 import { drawCrystal, TitleScreen } from './title';
 import { DETAIL_COLORS, DETAIL_PIXELS, DUST_LAYERS, dustSpeck, floorDetail, hasShaft, shadowSize, shaftStrength, wallShade } from '../render/depth';
 import { BIOME_NAMES } from '../logic/biome';
-import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, type BiomeLook } from '../render/biomes';
+import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type Flame, type FloorStyle } from '../logic/decor';
+import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
@@ -79,6 +80,8 @@ export class Game {
   private vignetteArt: HTMLCanvasElement | null = null;
   private crystalArt = new Map<CrystalSpot, HTMLCanvasElement>();
   private wallCrystals = new Set<string>();
+  private flame: Flame = 'warm';
+  private roomFloors: FloorStyle[] = [];
   title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
   invMode: InventoryMode = 'bag';
@@ -123,6 +126,8 @@ export class Game {
     this.dungeon = generateDungeon(this.seed, this.floor);
     this.crystalArt.clear();
     this.wallCrystals = new Set(this.dungeon.crystals.filter((cr) => cr.mount === 'wall').map((cr) => `${cr.x},${cr.y}`));
+    this.flame = flameForFloor(this.floor);
+    this.roomFloors = this.dungeon.rooms.map((r) => THEME_FLOOR[roomTheme(this.dungeon.seed, this.floor, r)]);
     this.rng = createRng(this.seed + this.floor * 101);
     this.bossDefeated = false;
     this.explored.clear();
@@ -328,7 +333,8 @@ export class Game {
       this.effects.emit(pos.x + (Math.random() - 0.5) * 10, pos.y - 4 - Math.random() * cr.size * 5, 1, { colors: [ramp[3], ramp[2], ramp[1]], speed: 5, spread: 1.2, max: 1.6, gravity: -4 });
     }
     if (this.dungeon.biome === 'lava') this.updateLavaSparks(dt);
-    for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
+    const fl = FLAME_LOOKS[this.flame];
+    for (const t of this.dungeon.torches) if (Math.random() < dt * 6) this.effects.emit(t.x * T + 8, t.y * T + 4, 1, { colors: [fl.outer, fl.inner, fl.core], speed: 14, spread: 0.8, max: 0.9, gravity: -10 });
     this.updateGlitter(dt);
 
     if (this.input.wasPressed('f', 'enter')) this.interact();
@@ -671,6 +677,12 @@ export class Game {
     const movedY = this.moveBody(e, 0, (dy / d) * speed * dt);
     if (!e.aggro && roomAtTile(this.dungeon, Math.floor(e.x / T), Math.floor((e.y - 4) / T)) !== e.room) { e.x = before.x; e.y = before.y; e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
     if (!movedX && !movedY && !e.aggro) { e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
+    // stuck behind a column or crate while chasing: step sideways around it
+    if (e.aggro && Math.hypot(e.x - before.x, e.y - before.y) < speed * dt * 0.3) {
+      const side = e.id % 2 ? 1 : -1;
+      this.moveBody(e, (-dy / d) * side * speed * dt, 0);
+      this.moveBody(e, 0, (dx / d) * side * speed * dt);
+    }
   }
 
   private enemyStrike(e: Enemy): void {
@@ -773,7 +785,7 @@ export class Game {
       const sx = tx * T - cam.x, sy = ty * T - cam.y;
       const tile = tileAt(d, tx, ty);
       if (tile !== TILE_WALL) {
-        drawSprite(c, FLOOR_TILES[hash(tx, ty) % 10 < 7 ? 0 : (hash(tx, ty) % 7) + 1], sx + 8, sy + 16);
+        drawSprite(c, FLOOR_TILES[floorTileIndex(this.floorStyle(tx, ty), hash(tx, ty))], sx + 8, sy + 16);
         this.drawFloorDepth(tx, ty, sx, sy);
         continue;
       }
@@ -816,6 +828,10 @@ export class Game {
     type Drawable = { y: number; draw: () => void };
     const list: Drawable[] = [];
     for (const cr of crystals) if (cr.mount === 'corner') list.push({ y: crystalBase(cr).y, draw: () => this.drawCrystalCluster(cr, cam) });
+    for (const o of d.decor) {
+      const ox = o.x * T + 8 - cam.x, oy = o.y * T + 15 - cam.y;
+      if (ox > -24 && ox < W + 24 && oy > -8 && oy < H + 56) list.push({ y: o.y * T + (o.kind === 'skull' ? 2 : 12), draw: () => this.drawDecor(o, ox, oy) });
+    }
     for (const pr of this.props) list.push({ y: pr.y - 4, draw: () => this.drawProp(pr, pr.x - cam.x, pr.y - cam.y) });
     for (const dr of this.drops) list.push({ y: dr.y - 2, draw: () => this.drawDrop(dr, dr.x - cam.x, dr.y - cam.y) });
     for (const u of this.upgrades) list.push({ y: u.y, draw: () => this.drawUpgrade(u, u.x - cam.x, u.y - cam.y) });
@@ -833,7 +849,7 @@ export class Game {
     if (held && defOf(held).element === 'shock') lights.push({ x: p.x + Math.cos(p.aim) * 6 - cam.x, y: p.y - 26 - cam.y, radius: 26, color: '#bfe9ff', strength: 0.9, flicker: 0.35 });
     const shine = bestShine(wornArmor(this.backpack));
     if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
-    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: look.torchLight, strength: 1.1, flicker: 0.3, bloom: 0.8 });
+    for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: torchLight(look, this.flame), strength: 1.1, flicker: 0.3, bloom: 0.8 });
     for (const cr of crystals) {
       const b = crystalBase(cr);
       const pulse = crystalPulse(this.time, cr.x * 131 + cr.y);
@@ -1401,10 +1417,33 @@ export class Game {
   private drawTorch(x: number, y: number): void {
     const c = this.ctx;
     const f = Math.sin(this.time * 14 + x) * 0.6;
+    const fl = FLAME_LOOKS[this.flame];
     c.fillStyle = '#5a3a26'; c.fillRect(Math.round(x) - 1, Math.round(y) + 2, 3, 6);
-    c.fillStyle = '#ff5a1f'; c.fillRect(Math.round(x) - 2, Math.round(y - 3 + f * 0.3), 5, 5);
-    c.fillStyle = '#ffc23d'; c.fillRect(Math.round(x) - 1, Math.round(y - 4 + f * 0.5), 3, 4);
-    c.fillStyle = '#fff4b0'; c.fillRect(Math.round(x), Math.round(y - 2), 1, 2);
+    c.fillStyle = fl.outer; c.fillRect(Math.round(x) - 2, Math.round(y - 3 + f * 0.3), 5, 5);
+    c.fillStyle = fl.inner; c.fillRect(Math.round(x) - 1, Math.round(y - 4 + f * 0.5), 3, 4);
+    c.fillStyle = fl.core; c.fillRect(Math.round(x), Math.round(y - 2), 1, 2);
+  }
+
+  /** Floor style of the room a tile belongs to (doors and walls between cells count as worn). */
+  private floorStyle(tx: number, ty: number): FloorStyle {
+    const id = roomAtTile(this.dungeon, tx, ty);
+    return id >= 0 && tx % ROOM_TILES !== 0 && ty % ROOM_TILES !== 0 ? this.roomFloors[id] : 'worn';
+  }
+
+  /** Columns and crates stand on a soft shadow; skulls lie flat on the floor. x, y: bottom center. */
+  private drawDecor(o: Decor, x: number, y: number): void {
+    const c = this.ctx;
+    if (o.kind === 'skull') { drawSprite(c, 'skull', x + ((o.x * 5 + o.y) % 7) - 3, y, 0, (o.x + o.y) % 2 === 0); return; }
+    this.shadow(x, y - 1, o.kind === 'column' ? 18 : 16);
+    // in the ice cave and the lava pit the stone takes on the biome color like the walls do
+    if (this.dungeon.biome === 'stone') drawSprite(c, o.kind, x, y + 1);
+    else drawSpriteTinted(c, o.kind, x, y + 1, this.dungeon.biome === 'ice' ? '#7fb2ff' : '#b8452a', 0.28);
+    if (o.kind === 'column' && this.dungeon.biome !== 'stone') {
+      // a frosty or glowing cap on columns in the ice cave and the lava pit
+      c.fillStyle = this.dungeon.biome === 'ice' ? 'rgba(230,246,255,0.75)' : 'rgba(255,120,50,0.55)';
+      c.fillRect(Math.round(x) - 5, Math.round(y) - 46, 10, 2);
+      c.fillRect(Math.round(x) - 3, Math.round(y) - 44, 2, 1);
+    }
   }
 
   private renderHud(): void {
