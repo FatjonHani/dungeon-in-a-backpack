@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-22 – Day 12: columns, crates, skulls and colored flames (variation inside a biome)
+
+- #16 part 1 is still the first open core issue. Biomes and bigger floors are done; today the third piece: variation inside one biome. Before, every room of a floor looked the same, and floor 4 looked exactly like floor 1.
+- Every room now gets a theme: halls with rows of stone columns, storerooms with stacks of crates along the walls, crypts with skulls on a cracked floor, and plain rooms with a clean floor. The start and checkpoints stay open, the boss always waits in a hall of columns.
+- Columns and crates are solid: the knight, enemies, arrows and spells collide with them, so they work as cover in a fight. They never stand on or next to a door, a spawn, the start or a crystal, and a solid piece is removed again if it would cut off any spawn. Chasing enemies step sideways around them.
+- Each room theme has its own floor style (clean, worn or cracked), so the floor changes from room to room.
+- Every round of three floors burns in another flame color: floors 1 to 3 warm orange, floors 4 to 6 green witch fire, floors 7 to 9 violet spirit fire, then it starts again. Torch flames, their sparks and their light change color. So two stone floors no longer look the same.
+- Columns and crates stand on soft shadows, take on the blue or red of the ice cave and the lava pit, and columns get a frost or ember cap there.
+- The rules live in the new `src/logic/decor.ts` (themes, floor styles, flames, placement). `isWalkable` in `src/logic/dungeon.ts` now also checks the solid decorations, so collision and the reachability check use the same rule.
+- New unit tests in `tests/decor.test.ts`: fixed themes for start, checkpoint and boss, all four themes appear, decorations are reproducible, enough columns, crates and skulls, every spawn stays reachable, solid pieces never touch doors or spawns and block their tile, no solid pieces in the start room, floor styles get more cracked from clean to crypt, flame colors per floor round and two stone floors burn differently.
+- With this, the three pieces of #16 part 1 are in. Corridors between rooms and banners per room were not done; the issue stays open for part 2.
+
+Metrics: no warnings before and after. New line in the report: about 17 columns, 10.5 crates and 20 skulls per floor. Rooms, enemies, chests and weapon balance unchanged, 100% of dungeons reachable. JavaScript bundle 36.3 kB → 37.7 kB gzip.
+
 ## 2026-12-21 – Day 11: bigger floors and treasure in dead ends (bigger floors part 2)
 
 - #16 part 1 is still the first open core issue. Yesterday brought the two new biomes; today the second piece: bigger floors. Before, every floor was the same 5×4 grid with about 6 rooms, so floor 10 felt as small as floor 1.

@@ -4,6 +4,7 @@
  * Pure helpers, so the rules are testable without a browser.
  */
 import type { BiomeId } from '../logic/biome';
+import type { Flame } from '../logic/decor';
 
 export type BiomeLook = {
   /** Multiplied over floor and walls (white keeps the stone colors). */
@@ -122,3 +123,18 @@ export function ambientSpeck(kind: 'snow' | 'embers', i: number, time: number, c
   return { x: wrap(x, w), y: wrap(y, h), size: near ? 2 : 1, alpha: Math.max(0, flicker) * 0.85, hot: Math.min(2, Math.floor(flicker * 3)) };
 }
 export const EMBER_COLORS: [string, string, string] = ['#b02a10', '#ff7a2a', '#ffe27a'];
+
+/**
+ * Torch flames per floor (see `flameForFloor`): warm keeps the biome's own torch light, witch fire
+ * burns toxic green, spirit fire violet. Colors: light, outer flame, inner flame, white core.
+ */
+export const FLAME_LOOKS: Record<Flame, { light: string | null; outer: string; inner: string; core: string }> = {
+  warm: { light: null, outer: '#ff5a1f', inner: '#ffc23d', core: '#fff4b0' },
+  witch: { light: '#5fc987', outer: '#1fa64a', inner: '#7dff9a', core: '#e6ffe0' },
+  spirit: { light: '#9a7ae0', outer: '#6a2fd0', inner: '#c49aff', core: '#f4e8ff' },
+};
+
+/** The torch light of a floor: the biome's warm light or the floor's colored flame. */
+export function torchLight(look: BiomeLook, flame: Flame): string {
+  return FLAME_LOOKS[flame].light ?? look.torchLight;
+}
