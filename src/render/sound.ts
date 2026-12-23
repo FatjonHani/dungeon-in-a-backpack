@@ -19,7 +19,7 @@ export type Layer = {
 };
 
 export type SoundId =
-  | 'swing' | 'thrust' | 'shoot' | 'cast' | 'zap' | 'hit' | 'crit' | 'kill' | 'warn' | 'hurt' | 'block' | 'dash'
+  | 'swing' | 'thrust' | 'shoot' | 'cast' | 'zap' | 'zapJump' | 'fireball' | 'frost' | 'burn' | 'hit' | 'crit' | 'kill' | 'warn' | 'hurt' | 'block' | 'dash'
   | 'chest' | 'treasure' | 'coin' | 'loot' | 'drink' | 'rest' | 'portal' | 'stairs' | 'death' | 'boss' | 'upgrade' | 'alert' | 'menu';
 
 export const SOUNDS: Record<SoundId, Layer[]> = {
@@ -27,7 +27,28 @@ export const SOUNDS: Record<SoundId, Layer[]> = {
   thrust: [{ wave: 'noise', from: 2400, to: 1200, duration: 0.09, volume: 0.25 }],
   shoot: [{ wave: 'triangle', from: 620, to: 180, duration: 0.12, volume: 0.25 }, { wave: 'noise', from: 3000, to: 3000, duration: 0.05, volume: 0.12 }],
   cast: [{ wave: 'sine', from: 300, to: 900, duration: 0.25, volume: 0.2 }, { wave: 'triangle', from: 450, to: 1350, duration: 0.25, volume: 0.1, delay: 0.03 }],
-  zap: [{ wave: 'sawtooth', from: 1800, to: 300, duration: 0.15, volume: 0.15 }, { wave: 'noise', from: 5000, to: 2000, duration: 0.12, volume: 0.15 }],
+  // lightning: a bright electric crack, a buzzing sweep and a second crack right after
+  zap: [
+    { wave: 'noise', from: 7000, to: 2500, duration: 0.06, volume: 0.3 },
+    { wave: 'sawtooth', from: 2600, to: 180, duration: 0.22, volume: 0.22 },
+    { wave: 'square', from: 1900, to: 420, duration: 0.18, volume: 0.12, delay: 0.01 },
+    { wave: 'noise', from: 5200, to: 900, duration: 0.16, volume: 0.25, delay: 0.05 },
+    { wave: 'sawtooth', from: 120, to: 50, duration: 0.25, volume: 0.15, delay: 0.03 },
+  ],
+  zapJump: [{ wave: 'noise', from: 6500, to: 2000, duration: 0.05, volume: 0.22 }, { wave: 'sawtooth', from: 2200, to: 400, duration: 0.09, volume: 0.14 }],
+  // fire: a roaring whoosh with crackles on top
+  fireball: [
+    { wave: 'noise', from: 400, to: 1400, duration: 0.3, volume: 0.28 },
+    { wave: 'sawtooth', from: 90, to: 60, duration: 0.3, volume: 0.12 },
+    ...[0.04, 0.09, 0.15, 0.22].map((delay) => ({ wave: 'noise' as const, from: 4000, to: 3000, duration: 0.015, volume: 0.25, delay })),
+  ],
+  // ice: a cold glassy shimmer over a hiss of wind
+  frost: [
+    { wave: 'noise', from: 3000, to: 6500, duration: 0.35, volume: 0.18 },
+    { wave: 'sine', from: 1760, to: 2640, duration: 0.3, volume: 0.1 },
+    { wave: 'triangle', from: 2350, to: 1980, duration: 0.25, volume: 0.08, delay: 0.06 },
+  ],
+  burn: [0, 0.03, 0.08].map((delay) => ({ wave: 'noise' as const, from: 3500, to: 2500, duration: 0.012, volume: 0.12, delay })),
   hit: [{ wave: 'square', from: 220, to: 90, duration: 0.08, volume: 0.25 }, { wave: 'noise', from: 1500, to: 400, duration: 0.07, volume: 0.25 }],
   crit: [{ wave: 'square', from: 330, to: 110, duration: 0.12, volume: 0.3 }, { wave: 'noise', from: 2500, to: 500, duration: 0.1, volume: 0.3 }, { wave: 'sine', from: 1320, to: 1320, duration: 0.15, volume: 0.12, delay: 0.02 }],
   kill: [{ wave: 'square', from: 400, to: 60, duration: 0.25, volume: 0.25 }, { wave: 'noise', from: 1200, to: 200, duration: 0.25, volume: 0.25 }],
@@ -56,20 +77,68 @@ export function soundLength(id: SoundId): number {
 }
 
 /** The same sound fired many times in a short moment would get loud: only once per this many seconds. */
-export const MIN_GAP: Partial<Record<SoundId, number>> = { hit: 0.04, coin: 0.06, alert: 0.15, warn: 0.12, swing: 0.05 };
+export const MIN_GAP: Partial<Record<SoundId, number>> = { hit: 0.04, coin: 0.06, alert: 0.15, warn: 0.12, swing: 0.05, zapJump: 0.04, burn: 0.25 };
 
 /** Pitch is varied a little every time, so repeated hits do not sound like a machine (±6%). */
 export function pitchVariation(random: number): number {
   return 0.94 + random * 0.12;
 }
 
-/** Quiet music: a slow arpeggio per biome on a pentatonic scale, notes as frequencies in Hz. */
-export const MUSIC: Record<'stone' | 'ice' | 'lava' | 'title', { notes: number[]; step: number; wave: Wave }> = {
-  title: { notes: [220, 262, 330, 392, 330, 262, 196, 262], step: 0.42, wave: 'triangle' },
-  stone: { notes: [110, 131, 165, 196, 165, 131, 98, 131], step: 0.5, wave: 'triangle' },
-  ice: { notes: [247, 294, 370, 440, 370, 294, 220, 294], step: 0.6, wave: 'sine' },
-  lava: { notes: [82, 98, 110, 123, 110, 98, 73, 98], step: 0.38, wave: 'sawtooth' },
+/**
+ * Music in two layers. The dread layer always plays: a dark drone, a slow heartbeat and eerie
+ * bells. The battle layer comes in when enemies hunt the player (and at full power for the boss):
+ * fast drums, a driving bass line in a minor key with a tritone, and hard chord stabs.
+ * Every pattern has 16 steps (sixteenth notes).
+ */
+export type Track = 'title' | 'stone' | 'ice' | 'lava';
+
+/** Root note (Hz), tempo and colour per place. */
+export const TRACKS: Record<Track, { root: number; bpm: number; lead: Wave }> = {
+  title: { root: 82.41, bpm: 132, lead: 'sawtooth' }, // E
+  stone: { root: 82.41, bpm: 140, lead: 'square' }, // E
+  ice: { root: 92.5, bpm: 132, lead: 'triangle' }, // F#
+  lava: { root: 73.42, bpm: 150, lead: 'sawtooth' }, // D
 };
+
+/** 1 = hit on that sixteenth. */
+export const DRUMS = {
+  kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+  snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+  hat: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+};
+
+/** Bass line in semitones above the root: minor scale with the tritone (6) for tension. */
+export const BASS = [0, 0, 12, 0, 0, 0, 3, 0, 0, 0, 12, 0, 6, 0, 5, 3];
+
+/** Chord stabs (semitones of the power chord) on the steps where they hit. */
+export const STABS: Record<number, number[]> = { 0: [0, 7, 12], 6: [3, 10, 15], 10: [5, 12, 17], 12: [6, 13, 18] };
+
+/** Eerie bell notes of the dread layer (semitones over two octaves up), one every 8 steps. */
+export const BELLS = [24, 27, 31, 30, 24, 22, 27, 18];
+
+/** Semitones of a minor scale with the tritone: every note the music may use. */
+export const SCALE = new Set([0, 2, 3, 5, 6, 7, 8, 10]);
+
+/** Frequency of a note `semitones` above `root`. */
+export function noteHz(root: number, semitones: number): number {
+  return root * Math.pow(2, semitones / 12);
+}
+
+/** Seconds per sixteenth note. */
+export function stepSeconds(bpm: number): number {
+  return 60 / bpm / 4;
+}
+
+/** How loud the battle layer is: nothing when calm, more with every hunting enemy, full for the boss. */
+export function battleLevel(hunting: number, boss: boolean): number {
+  if (boss) return 1;
+  return Math.min(1, hunting / 3);
+}
+
+/** Loudness of a crackling fire or torch at a distance in pixels (0 beyond 140 pixels). */
+export function fireLevel(distance: number): number {
+  return Math.max(0, 1 - distance / 140);
+}
 
 /** Volume levels the player can step through with N: full, half, off. */
 export const VOLUME_STEPS = [1, 0.5, 0];
