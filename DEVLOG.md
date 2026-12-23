@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13e: readable map with icons, fog of war and a minimap (#10)
+
+- Fourth `wichtig` request: the owner wants the boss and items marked on the map so they are found faster. Before, the map showed rooms as plain blocks with 4 pixel colored dots.
+- The big map (M) now draws the real tiles: floor, walls as a light rim, doors in gold, columns and crates, and the room you stand in brighter.
+- Fog of war: explored rooms are shown in full, rooms behind a door of an explored room are dotted in the fog (you know they are there, not what is inside), the rest stays black.
+- 5×5 pixel icons: a red skull for the boss, gold chests, purple treasure chests, glittering loot on the ground in its rarity color, the blue storage chest, the campfire, the portal and the stairs. Opened chests disappear from the map.
+- The boss is always marked, also in rooms you have not seen yet (it blinks there), so the goal of a floor is clear. Items show once their room is in view, stairs and portal once their room is explored.
+- A legend with the same icons runs along the bottom, and the toast no longer covers the map.
+- Minimap in the top right corner while exploring: the surroundings of the knight at 2 pixels per tile with the same fog, colored dots for items and a blinking red dot at the edge that points to the boss when it is off the minimap.
+- The rules live in the new `src/logic/map.ts` (room visibility, which markers show, map scale, icon pixels). New unit tests in `tests/map.test.ts`.
+
+Metrics: no warnings before and after, balance and dungeon numbers unchanged. JavaScript bundle 40.1 kB → 41.3 kB gzip.
+
 ## 2026-12-23 – Day 13d: smarter and harder enemies (part of #15)
 
 - Third `wichtig` request from the owner: the game is still too easy. Enemies must find the way to the player, come in larger numbers, hit harder and maybe have less life.
