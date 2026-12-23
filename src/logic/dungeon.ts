@@ -1,7 +1,7 @@
 import { restSpot, type RestSpot } from './run';
 import { createRng, type Rng } from './rng';
 import { cellsOf, rotateTimes, SHAPES, TETROMINOES, type ShapeName } from './shapes';
-import type { EnemyId } from './combat';
+import { enemiesPerRoom, type EnemyId } from './combat';
 import { BIOME_CRYSTALS, biomeForFloor, type BiomeId } from './biome';
 import { placeDecor, solidTiles, SOLID_DECOR, type Decor } from './decor';
 
@@ -268,7 +268,7 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSi
     }
     if (room.role === 'start') continue;
     // a treasure in a dead end is always guarded by one extra enemy
-    const count = Math.min(room.cells.length, rng.int(1, 2) + (floor > 2 ? 1 : 0)) + (deadEnds.has(room.id) ? 1 : 0);
+    const count = enemiesPerRoom(floor, room.cells.length, rng.int(1, 2)) + (deadEnds.has(room.id) ? 1 : 0);
     for (let i = 0; i < count; i++) dungeon.spawns.push({ kind: 'enemy', enemy: rng.pick(normalEnemies), ...freeTile(room), room: room.id });
     if (deadEnds.has(room.id)) dungeon.spawns.push({ kind: 'chest', ...freeTile(room), room: room.id, treasure: true });
     else if (rng.chance(0.55)) dungeon.spawns.push({ kind: 'chest', ...freeTile(room), room: room.id });

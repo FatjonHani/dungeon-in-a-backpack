@@ -3,6 +3,7 @@ import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
+import { flowField, nextStep, packOf } from '../logic/ai';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
 import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
@@ -65,6 +66,9 @@ export class Game {
   recoil = 0;
   swings: Swing[] = [];
   checkpoint = { x: 0, y: 0 };
+  /** Steps from every tile to the player, rebuilt when the player enters another tile. */
+  private flow: Int16Array | null = null;
+  private flowAt = -1;
   backpack = new Backpack();
   stash: Item[] = [];
   enemies: Enemy[] = [];
@@ -134,6 +138,7 @@ export class Game {
     this.roomFloors = this.dungeon.rooms.map((r) => THEME_FLOOR[roomTheme(this.dungeon.seed, this.floor, r)]);
     this.rng = createRng(this.seed + this.floor * 101);
     this.bossDefeated = false;
+    this.flow = null;
     this.explored.clear();
     this.enemies = [];
     this.props = [];
@@ -325,7 +330,10 @@ export class Game {
 
     const room = roomAtTile(this.dungeon, Math.floor(p.x / T), Math.floor((p.y - 4) / T));
     if (room >= 0) this.explored.add(room);
+    const ptx = Math.floor(p.x / T), pty = Math.floor((p.y - 2) / T);
+    if (!this.flow || this.flowAt !== pty * this.dungeon.width + ptx) { this.flow = flowField(this.dungeon, ptx, pty); this.flowAt = pty * this.dungeon.width + ptx; }
     for (const e of this.enemies) if (e.alive) this.updateEnemy(e, dt, room);
+    this.separateEnemies();
     this.updateCoins(dt);
     this.updateUpgrades(dt);
     this.bossIntro = Math.max(0, this.bossIntro - dt);
@@ -441,6 +449,11 @@ export class Game {
     return hasLineOfSight(this.dungeon, x1, y1, x2, y2);
   }
 
+  /** Room for a whole body (8 pixels wide) to walk straight from one point to the other. */
+  private clearPath(x1: number, y1: number, x2: number, y2: number): boolean {
+    return [-4, 4].every((ox) => [-4, 0].every((oy) => this.clearLine(x1 + ox, y1 + oy, x2 + ox, y2 + oy)));
+  }
+
   /** A lightning hit jumps on to the nearest enemies with weaker bolts. */
   private chainLightning(first: Enemy, profile: HandProfile): void {
     const alive = this.enemies.filter((e) => e.alive || e === first);
@@ -461,7 +474,7 @@ export class Game {
     const hit = rollHit(profile, e.armor, this.rng);
     e.hp -= hit.damage;
     e.flash = 0.12;
-    e.aggro = true;
+    if (!e.aggro) this.alert(e);
     e.status = applyElements(e.status, profile.elements);
     const kb = profile.knockback * (e.def.boss ? 0.25 : 1);
     e.vx += Math.cos(angle) * kb;
@@ -644,10 +657,8 @@ export class Game {
 
     const dist = Math.hypot(p.x - e.x, p.y - e.y);
     const slow = e.status.slow > 0 ? 0.55 : 1;
-    if (!e.aggro && e.room === playerRoom && dist < 110) {
-      e.aggro = true;
-      if (e.def.boss) { this.bossIntro = 2; this.effects.addShake(4); }
-    }
+    // spotted: in the same room, or close with a clear view through a door
+    if (!e.aggro && ((e.room === playerRoom && dist < 130) || (dist < 150 && this.clearLine(e.x, e.y - 2, p.x, p.y - 2)))) this.alert(e);
 
     if (e.state === 'windup') {
       e.stateT -= dt * slow;
@@ -675,11 +686,16 @@ export class Game {
         return;
       }
       e.tx = p.x; e.ty = p.y;
+      // no clear view: follow the flow field around walls, columns and crates
+      if (this.flow && !this.clearPath(e.x, e.y, p.x, p.y)) {
+        const step = nextStep(this.dungeon, this.flow, Math.floor(e.x / T), Math.floor((e.y - 2) / T));
+        if (step) { e.tx = step.x * T + T / 2; e.ty = step.y * T + T / 2 + 2; }
+      }
     } else if (e.wait > 0) { e.wait -= dt; e.moving = false; return; }
 
     const dx = e.tx - e.x, dy = e.ty - e.y;
     const d = Math.hypot(dx, dy);
-    if (d < 3 || (e.aggro && d < e.def.reach * 0.7)) {
+    if (d < 1 || (e.aggro && dist < e.def.reach * 0.7) || (!e.aggro && d < 3)) {
       e.moving = false;
       if (!e.aggro) { e.wait = 1 + Math.random() * 2; const a = Math.random() * Math.PI * 2; e.tx = e.x + Math.cos(a) * 30; e.ty = e.y + Math.sin(a) * 30; }
       return;
@@ -692,11 +708,34 @@ export class Game {
     const movedY = this.moveBody(e, 0, (dy / d) * speed * dt);
     if (!e.aggro && roomAtTile(this.dungeon, Math.floor(e.x / T), Math.floor((e.y - 4) / T)) !== e.room) { e.x = before.x; e.y = before.y; e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
     if (!movedX && !movedY && !e.aggro) { e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
-    // stuck behind a column or crate while chasing: step sideways around it
-    if (e.aggro && Math.hypot(e.x - before.x, e.y - before.y) < speed * dt * 0.3) {
-      const side = e.id % 2 ? 1 : -1;
-      this.moveBody(e, (-dy / d) * side * speed * dt, 0);
-      this.moveBody(e, 0, (dx / d) * side * speed * dt);
+    // blocked on one axis while chasing (a corner of a wall or column): slide along it at full speed
+    if (e.aggro && !movedX && Math.abs(dy) > 0.5) this.moveBody(e, 0, Math.sign(dy) * Math.min(Math.abs(dy), speed * dt));
+    if (e.aggro && !movedY && Math.abs(dx) > 0.5) this.moveBody(e, Math.sign(dx) * Math.min(Math.abs(dx), speed * dt), 0);
+  }
+
+  /** Enemies push each other apart, so a pack spreads around the player instead of stacking up. */
+  private separateEnemies(): void {
+    const awake = this.enemies.filter((e) => e.alive && e.aggro);
+    for (let i = 0; i < awake.length; i++) for (let j = i + 1; j < awake.length; j++) {
+      const a = awake[i], b = awake[j];
+      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 0.01;
+      const overlap = a.def.radius + b.def.radius - dist;
+      if (overlap <= 0) continue;
+      const push = Math.min(overlap / 2, 1.5);
+      this.moveBody(a, (-dx / dist) * push, (-dy / dist) * push);
+      this.moveBody(b, (dx / dist) * push, (dy / dist) * push);
+    }
+  }
+
+  /** An enemy spots the player and wakes its pack: a red "!" over every enemy that joins. */
+  private alert(e: Enemy): void {
+    const sleeping = this.enemies.filter((o) => o.alive && !o.aggro);
+    const pack = new Set(packOf(e, sleeping));
+    for (const o of [e, ...sleeping.filter((s) => pack.has(s.id))]) {
+      o.aggro = true;
+      o.wait = 0;
+      this.effects.text(o.x, o.y - 22, '!', '#ff4d3d');
+      if (o.def.boss) { this.bossIntro = 2; this.effects.addShake(4); }
     }
   }
 
