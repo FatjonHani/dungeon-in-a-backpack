@@ -66,6 +66,27 @@ describe('Backpack grid', () => {
     expect(bag.autoPlace(createItem('helmet'))).toBe(false);
   });
 
+  it('turns an item when it only fits rotated (Shift click)', () => {
+    const bag = new Backpack(4, 1);
+    const spear = createItem('spear');
+    expect(bag.autoPlace(spear)).toBe(true);
+    expect(spear.rotation % 2).toBe(1);
+    expect(bag.find(spear.uid)).toBeDefined();
+  });
+
+  it('fills the top left free spot first and leaves a full backpack untouched', () => {
+    const bag = new Backpack(3, 2);
+    bag.place(createItem('helmet'), 0, 0);
+    const shield = createItem('shield');
+    expect(bag.autoPlace(shield)).toBe(true);
+    expect(bag.find(shield.uid)).toMatchObject({ x: 2, y: 0 });
+    const before = bag.placements.map((p) => ({ uid: p.item.uid, x: p.x, y: p.y }));
+    const axe = createItem('axe');
+    expect(bag.autoPlace(axe)).toBe(false);
+    expect(axe.rotation).toBe(0);
+    expect(bag.placements.map((p) => ({ uid: p.item.uid, x: p.x, y: p.y }))).toEqual(before);
+  });
+
   it('gives a weapon the element of a gem that touches it', () => {
     const bag = new Backpack();
     const sword = createItem('sword');
