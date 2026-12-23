@@ -2,7 +2,7 @@ import { createItem, ITEMS, type Item } from './items';
 import type { RoomRole } from './dungeon';
 
 /**
- * The run loop: a run starts at home (the start room of floor 1) with the storage chest. Inside the
+ * The run loop: a run starts at home (the camp in front of the cave) with the storage chest. Inside the
  * dungeon there is no storage, only campfires. Dying costs the whole backpack, the portal after a
  * boss brings everything home.
  */
@@ -10,9 +10,8 @@ import type { RoomRole } from './dungeon';
 /** What stands in a room to rest at: the storage chest at home, a campfire in the middle of a floor. */
 export type RestSpot = 'storage' | 'campfire';
 
-/** The storage chest only stands in the start room of floor 1; deeper floors start empty. */
-export function restSpot(role: RoomRole, floor: number): RestSpot | null {
-  if (role === 'start') return floor === 1 ? 'storage' : null;
+/** The storage chest stands in the camp in front of the cave; inside the dungeon there are only campfires. */
+export function restSpot(role: RoomRole, _floor: number): RestSpot | null {
   if (role === 'checkpoint') return 'campfire';
   return null;
 }

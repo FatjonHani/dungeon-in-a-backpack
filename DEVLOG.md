@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13j: a camp in front of the cave and a gate to pick the floor
+
+- Owner request: after the portal (or death) you should not land on floor 1 again. Instead there should be a camp in front of the dungeon with people and the smith, and you pick where to go on.
+- The camp (floor 0) is one big hall in front of the cave: the storage chest with crates, the smith's anvil with Brom the dwarf next to it, a campfire, columns along the path to the gate and crystals in the corners. The HUD says "Lager, vor der Höhle" and the map shows the gate.
+- People: Brom, der Schmied (dwarf, F opens the smith window too), Meister Alrik (wizard) and Späherin Ysra (lizard). They are animated 0x72 sprites, turn towards the knight and show a speech bubble with their name and a hint when you come close; F shows the next line. The hints explain the gate, the risk of losing the backpack and the portal.
+- The gate: a dark cave mouth in the top wall with violet light and rising sparks. F opens "Das Tor": a list of every unlocked floor with its biome (stone, ice, lava), selected with the arrow keys, Enter goes down. Floor 1 is always open and every boss you beat opens the next floor, so after beating the boss of floor 4 you can start on floor 5 directly. The deepest boss is saved.
+- A new game, the portal home and death all lead to the camp now. The storage chest and the smith stand only in the camp; the start room of floor 1 is a normal empty room.
+- The rules live in the new `src/logic/hub.ts` (camp layout, people and their lines, unlocked floors). New unit tests in `tests/hub.test.ts`; the storage tests in `tests/run.test.ts` and `tests/dungeon.test.ts` now expect the storage only in the camp.
+
+Metrics: no warnings before and after, dungeon numbers unchanged. JavaScript bundle 46 kB → 47.9 kB gzip.
+
 ## 2026-12-23 – Day 13i: picked up arrows stack automatically (#58)
 
 - Owner report: arrows dragged from the loot or the storage into the backpack made a new small stack instead of filling up the arrows already there. Dropping them onto an existing stack did nothing at all.

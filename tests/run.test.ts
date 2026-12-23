@@ -5,23 +5,16 @@ import { bankBackpack, canFight, goldAfterDeath, restSpot, storageAfterDeath } f
 import { campfireFlame, CAMPFIRE_BASE, flameHeight, FLAME_RAMP, portalPixels } from '../src/render/camp';
 
 describe('rest spots', () => {
-  it('puts the storage chest only into the start room of floor 1', () => {
-    expect(restSpot('start', 1)).toBe('storage');
-    for (let floor = 2; floor <= 9; floor++) expect(restSpot('start', floor)).toBeNull();
-    expect(restSpot('normal', 1)).toBeNull();
-    expect(restSpot('boss', 3)).toBeNull();
+  it('puts no storage chest into any dungeon room: storage lives in the camp', () => {
+    for (let floor = 1; floor <= 9; floor++) for (const role of ['start', 'normal', 'boss'] as const) expect(restSpot(role, floor)).toBeNull();
   });
 
   it('turns the middle checkpoint of every floor into a campfire without storage', () => {
     for (let floor = 1; floor <= 9; floor++) expect(restSpot('checkpoint', floor)).toBe('campfire');
   });
 
-  it('has exactly one storage chest on floor 1 and none deeper down (100 seeds)', () => {
-    for (let seed = 1; seed <= 100; seed++) {
-      const first = generateDungeon(seed, 1);
-      expect(first.spawns.filter((s) => s.kind === 'storage')).toHaveLength(1);
-      for (const floor of [2, 3, 5]) expect(generateDungeon(seed, floor).spawns.some((s) => s.kind === 'storage')).toBe(false);
-    }
+  it('has no storage chest on any dungeon floor (100 seeds)', () => {
+    for (let seed = 1; seed <= 100; seed++) for (const floor of [1, 2, 3, 5]) expect(generateDungeon(seed, floor).spawns.some((s) => s.kind === 'storage' || s.kind === 'smith')).toBe(false);
   });
 
   it('places campfires only in checkpoint rooms, and most floors have one', () => {

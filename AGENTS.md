@@ -91,6 +91,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/biome.ts` | Which biome a floor has (stone, ice, lava), biome names and crystal colors |
 | `src/logic/dungeon.ts` | Floor generation from block shaped rooms (grid grows per floor), treasure chests in dead ends, torches and neon crystal clusters |
 | `src/logic/decor.ts` | Room themes (hall, storage, crypt, plain), floor styles, flame color per floor, columns, crates and skulls |
+| `src/logic/hub.ts` | The camp in front of the cave (floor 0): storage, smith, NPCs, campfire and the gate that picks the floor |
 | `src/logic/gems.ts` | Gem grades, no stacking of the same element, combos, fusion and sockets at the smith |
 | `src/logic/ai.ts` | Enemy path finding (flow field) and packs |
 | `src/logic/map.ts` | Map: fog of war, which markers show, map scale, icon pixels |
