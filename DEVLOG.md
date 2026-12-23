@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-24 – Day 13m: scrolling and sorting in the storage
+
+- Owner request: the storage must scroll and sort, by rarity and whatever else is handy. Before, the list just ran out of its box once there were more than 15 items.
+- The list next to the backpack (storage and loot) shows 5 × 3 items and scrolls with the mouse wheel. A scroll bar on the right shows where you are, and the footer shows how many items there are.
+- A sort button in the list header (with a small sort icon) cycles through: Eingang (the order items came in), Seltenheit (diamond, gold, silver, iron; better gems and weapons with set gems count as rarer), Art (weapons, armor, potions, gems, arrows) and Name. The choice is kept, so items you put into the storage are sorted in right away.
+- The rules live in the new `src/logic/storage.ts` (sort modes, rarity score, sorting, scroll limits, visible range). New unit tests in `tests/storage.test.ts`.
+
+Metrics: no warnings before and after. JavaScript bundle 49.9 kB → 50.7 kB gzip.
+
 ## 2026-12-23 – Day 13l: dark, driving music and sounds for fire, ice and lightning
 
 - Owner feedback on the first music: cute, but more like lo-fi to fall asleep to. It should sound like action in an anime fight, or creepy and tense. Fire should crackle, ice should howl like cold wind, lightning should really zap.

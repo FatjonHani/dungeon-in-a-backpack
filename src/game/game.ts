@@ -5,6 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIE
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
 import { SoundBoard } from './audio';
@@ -55,6 +56,9 @@ const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff']
 const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
 const HOTBAR = 5;
+/** The item list next to the backpack shows 5 columns and 3 rows at a time and scrolls. */
+const LIST_COLS = 5;
+const LIST_ROWS = 3;
 
 export class Game {
   scene: Scene = 'title';
@@ -103,6 +107,9 @@ export class Game {
   title = new TitleScreen(W, H);
   toast = { text: '', life: 0 };
   invMode: InventoryMode = 'bag';
+  /** First visible row of the item list and how it is sorted (kept between visits). */
+  listScroll = 0;
+  sortMode: SortMode = 'none';
   list: Item[] = [];
   drag: Drag | null = null;
   dragOrigin: { x: number; y: number; rotation: number } | null = null;
@@ -1681,6 +1688,8 @@ export class Game {
     this.invMode = mode;
     this.list = mode === 'stash' ? this.stash : items;
     this.lootBefore = mode === 'loot' ? [...items] : [];
+    this.listScroll = 0;
+    this.resortList();
     this.drag = null;
     this.scene = 'inventory';
   }
@@ -1695,7 +1704,21 @@ export class Game {
 
   private listSlot(i: number): { x: number; y: number; s: number } {
     const s = 22;
-    return { x: 236 + (i % 5) * (s + 4), y: 98 + Math.floor(i / 5) * (s + 4), s };
+    return { x: 236 + (i % LIST_COLS) * (s + 4), y: 100 + (Math.floor(i / LIST_COLS) - this.listScroll) * (s + 4), s };
+  }
+
+  /** Keeps the list in the chosen order and the scroll position inside it. */
+  private resortList(): void {
+    if (this.sortMode !== 'none' && this.invMode !== 'bag') {
+      const sorted = sortItems(this.list, this.sortMode);
+      this.list.splice(0, this.list.length, ...sorted);
+    }
+    this.listScroll = clampScroll(this.listScroll, this.list.length, LIST_COLS, LIST_ROWS);
+  }
+
+  /** The sort button in the list header. */
+  private sortButton(): { x: number; y: number; w: number; h: number } {
+    return { x: W - 82, y: 86, w: 70, h: 11 };
   }
 
   private slotAt(x: number, y: number): number {
@@ -1708,6 +1731,7 @@ export class Game {
     const bag = this.backpack;
     const o = this.bagOrigin();
     const fine = o.cell / SUB;
+    if (m.wheel && this.overList()) this.listScroll = clampScroll(this.listScroll + m.wheel, this.list.length, LIST_COLS, LIST_ROWS);
     if (this.drag) {
       if (this.input.wasPressed('r') || m.rightClicked) this.drag.rotation = (this.drag.rotation + 1) % 4;
       this.drag.item.rotation = this.drag.rotation;
@@ -1716,6 +1740,13 @@ export class Game {
     }
     if (m.clicked) {
       if (m.x > W - 70 && m.y < 22) { this.closeInventory(); return; }
+      const sb = this.sortButton();
+      if (this.invMode !== 'bag' && m.x >= sb.x && m.x < sb.x + sb.w && m.y >= sb.y && m.y < sb.y + sb.h) {
+        this.sortMode = nextSortMode(this.sortMode);
+        this.resortList();
+        this.audio.play('menu');
+        return;
+      }
       const slot = this.slotAt(m.x, m.y);
       if (slot >= 0) { this.hotbar[slot] = null; return; }
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
@@ -1726,6 +1757,7 @@ export class Game {
         bag.remove(placed.item.uid);
         placed.item.rotation = 0;
         this.list.push(placed.item);
+        this.resortList();
         this.validateHands();
         return;
       }
@@ -1739,7 +1771,7 @@ export class Game {
       if (index >= 0 && quick) {
         // Shift click: into the first free spot of the backpack, any rotation
         const item = this.list[index];
-        if (bag.autoPlace(item)) this.list.splice(index, 1);
+        if (bag.autoPlace(item)) { this.list.splice(index, 1); this.resortList(); }
         else this.say('Kein Platz im Rucksack');
         return;
       }
@@ -1792,6 +1824,7 @@ export class Game {
       else putBack();
     }
     this.drag = null;
+    this.resortList();
     this.validateHands();
   }
 
@@ -1825,7 +1858,8 @@ export class Game {
   }
 
   private listIndexAt(x: number, y: number): number {
-    for (let i = 0; i < this.list.length; i++) {
+    const { from, to } = visibleRange(this.listScroll, this.list.length, LIST_COLS, LIST_ROWS);
+    for (let i = from; i < to; i++) {
       const s = this.listSlot(i);
       if (x >= s.x && x < s.x + s.s && y >= s.y && y < s.y + s.s) return i;
     }
@@ -1892,11 +1926,34 @@ export class Game {
       if (item) this.drawIcon(item, r.x + 2, r.y + 2, r.s - 4, r.s - 4, 0);
       this.text(`${i + 1}`, r.x + 2, r.y + 7, '#ffffff', 'left', 5);
     }
-    const listName = this.invMode === 'loot' ? 'Gefunden' : this.invMode === 'stash' ? 'Lager (unbegrenzt)' : 'Ablegen';
+    const listName = this.invMode === 'loot' ? 'Gefunden' : this.invMode === 'stash' ? 'Lager' : 'Ablegen';
+    const m0 = this.input.mouse;
     c.fillStyle = 'rgba(20,16,32,0.9)'; c.fillRect(228, 84, W - 236, H - 118);
     c.strokeStyle = '#4c4568'; c.strokeRect(228.5, 84.5, W - 237, H - 119);
     this.text(listName, 234, 93, '#c9cfdd', 'left', 6);
+    if (this.invMode !== 'bag') {
+      const sb = this.sortButton();
+      const hover = m0.x >= sb.x && m0.x < sb.x + sb.w && m0.y >= sb.y && m0.y < sb.y + sb.h;
+      c.fillStyle = hover ? 'rgba(255,209,102,0.2)' : 'rgba(255,255,255,0.06)'; c.fillRect(sb.x, sb.y, sb.w, sb.h);
+      c.strokeStyle = hover ? '#ffd166' : '#4c4568'; c.strokeRect(sb.x + 0.5, sb.y + 0.5, sb.w - 1, sb.h - 1);
+      // a small sort icon: three bars getting shorter
+      c.fillStyle = hover ? '#ffd166' : '#a9b0c8';
+      for (let k = 0; k < 3; k++) c.fillRect(sb.x + 4, sb.y + 3 + k * 2, 7 - k * 2, 1);
+      this.text(SORT_LABELS[this.sortMode], sb.x + 14, sb.y + 8, hover ? '#ffffff' : '#c9cfdd', 'left', 5);
+    }
+    // scroll bar: shows where in the list you are; the wheel scrolls
+    const pages = maxScroll(this.list.length, LIST_COLS, LIST_ROWS);
+    if (pages > 0) {
+      const trackY = 100, trackH = LIST_ROWS * 26 - 4;
+      const thumbH = Math.max(8, Math.round(trackH * LIST_ROWS / (LIST_ROWS + pages)));
+      const thumbY = trackY + Math.round((trackH - thumbH) * this.listScroll / pages);
+      c.fillStyle = 'rgba(255,255,255,0.08)'; c.fillRect(W - 14, trackY, 3, trackH);
+      c.fillStyle = '#ffd166'; c.fillRect(W - 14, thumbY, 3, thumbH);
+      this.text(`${this.list.length} Items  Mausrad: blättern`, 234, H - 36, '#6a7190', 'left', 5);
+    }
+    const shown = visibleRange(this.listScroll, this.list.length, LIST_COLS, LIST_ROWS);
     this.list.forEach((item, i) => {
+      if (i < shown.from || i >= shown.to) return;
       const s = this.listSlot(i);
       c.fillStyle = '#2a2537'; c.fillRect(s.x, s.y, s.s, s.s);
       c.strokeStyle = TIERS[item.tier].color; c.strokeRect(s.x + 0.5, s.y + 0.5, s.s - 1, s.s - 1);
