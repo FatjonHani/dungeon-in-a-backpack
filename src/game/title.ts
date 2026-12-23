@@ -1,3 +1,4 @@
+import { MENU_LABELS, type MenuEntry } from '../logic/menu';
 /**
  * The title screen: neon ruin letters with glow, flicker, cracks and a light sweep, glowing
  * crystals, torches, fairy dust and embers.
@@ -152,7 +153,7 @@ export class TitleScreen {
     this.glints = this.glints.filter((g) => g.life > 0);
   }
 
-  render(c: CanvasRenderingContext2D, lighting: Lighting, time: number, hasSave: boolean, drawTorch: (x: number, y: number) => void): void {
+  render(c: CanvasRenderingContext2D, lighting: Lighting, time: number, menu: MenuEntry[], selected: number, drawTorch: (x: number, y: number) => void): void {
     const W = this.width, H = this.height;
     if (!this.words) this.words = this.build();
     // ruin wall and floor
@@ -195,12 +196,17 @@ export class TitleScreen {
     for (const word of this.words) this.drawWord(c, word, time, pulse);
     this.drawGlints(c);
     // menu
+    // menu: arrow keys or W/S move the blinking arrows, Enter starts the selected entry
     const blink = 0.5 + 0.5 * Math.sin(time * 4);
-    text(c, 'ENTER  Neues Spiel', W / 2, 194, blink > 0.5 ? '#ffffff' : '#ffd166', 8);
     const arrow = Math.round(blink * 3);
-    text(c, '>', W / 2 - 86 - arrow, 194, '#ffd166', 8);
-    text(c, '<', W / 2 + 86 + arrow, 194, '#ffd166', 8);
-    if (hasSave) text(c, 'C  Weiterspielen', W / 2, 207, '#a9b0c8', 8);
+    const top = menu.length > 1 ? 190 : 196;
+    menu.forEach((entry, i) => {
+      const y = top + i * 13;
+      const on = i === selected;
+      text(c, MENU_LABELS[entry], W / 2, y, on ? (blink > 0.5 ? '#ffffff' : '#ffd166') : '#6a7190', 8);
+      if (on) { text(c, '>', W / 2 - 70 - arrow, y, '#ffd166', 8); text(c, '<', W / 2 + 70 + arrow, y, '#ffd166', 8); }
+    });
+    if (menu.length > 1) text(c, 'Pfeile wählen  Enter starten', W / 2, 213, 'rgba(169,176,200,0.6)', 5);
   }
 
   private drawWord(c: CanvasRenderingContext2D, word: Word, time: number, pulse: number): void {
