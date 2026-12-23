@@ -1,6 +1,6 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
-import { generateDungeon, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
+import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { createRng, type Rng } from '../logic/rng';
@@ -369,6 +369,7 @@ export class Game {
     if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.useCd = 0.6; return; }
     const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : profile.elements.includes('shock') ? 'shock' : profile.elements.includes('ice') ? 'ice' : profile.elements.includes('fire') ? 'fire' : 'magic';
     const ox = p.x + Math.cos(p.aim) * 10, oy = p.y - 10 + Math.sin(p.aim) * 10;
+    if (!this.clearLine(p.x, p.y - 2, ox, oy + 4)) { this.effects.emit(ox, oy, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 }); return; }
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
     this.recoil = 0.12;
     this.effects.emit(ox, oy, kind === 'shock' ? 8 : 4, { colors: shotColors(kind), speed: kind === 'shock' ? 45 : 20, max: 0.3 });
@@ -393,7 +394,7 @@ export class Game {
       if (s.t < s.dur * 0.25) continue;
       for (const e of this.enemies) {
         if (!e.alive || s.hit.has(e.id)) continue;
-        if (meleeHits(p.x, p.y - 8, s.angle, s.profile, e.x, e.y - 6, e.def.radius)) { s.hit.add(e.id); this.hitEnemy(e, s.profile, s.angle); }
+        if (meleeHits(p.x, p.y - 8, s.angle, s.profile, e.x, e.y - 6, e.def.radius) && this.clearLine(p.x, p.y - 4, e.x, e.y - 4)) { s.hit.add(e.id); this.hitEnemy(e, s.profile, s.angle); }
       }
     }
     this.swings = this.swings.filter((s) => s.t < s.dur);
@@ -402,11 +403,13 @@ export class Game {
   private updateShots(dt: number): void {
     for (const s of this.shots) {
       s.life -= dt;
+      const fromX = s.x, fromY = s.y;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       if (s.kind === 'arrow' && s.profile.pierce > 0 && Math.random() < 0.5) this.effects.emit(s.x, s.y, 1, { colors: ['#ffffff', '#fff3b0'], speed: 6, max: 0.25 });
       if (s.kind !== 'arrow' && Math.random() < 0.8) this.effects.emit(s.x, s.y, s.kind === 'shock' ? 2 : 1, { colors: shotColors(s.kind), speed: s.kind === 'shock' ? 24 : 8, max: s.kind === 'shock' ? 0.2 : 0.35 });
-      if (!isWalkable(this.dungeon, Math.floor(s.x / T), Math.floor((s.y + 4) / T))) {
+      // check the whole way of this frame, so fast arrows cannot jump over a thin wall
+      if (!this.clearLine(fromX, fromY + 4, s.x, s.y + 4)) {
         s.life = 0;
         this.effects.emit(s.x, s.y, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 });
         continue;
@@ -433,10 +436,15 @@ export class Game {
     this.arcs = this.arcs.filter((a) => a.t < a.life);
   }
 
+  /** No wall, column or crate between two points (feet height, where bodies collide). */
+  private clearLine(x1: number, y1: number, x2: number, y2: number): boolean {
+    return hasLineOfSight(this.dungeon, x1, y1, x2, y2);
+  }
+
   /** A lightning hit jumps on to the nearest enemies with weaker bolts. */
   private chainLightning(first: Enemy, profile: HandProfile): void {
     const alive = this.enemies.filter((e) => e.alive || e === first);
-    const chain = chainTargets({ id: first.id, x: first.x, y: first.y - 6 }, alive.map((e) => ({ id: e.id, x: e.x, y: e.y - 6 })));
+    const chain = chainTargets({ id: first.id, x: first.x, y: first.y - 6 }, alive.map((e) => ({ id: e.id, x: e.x, y: e.y - 6 })), undefined, undefined, (a, b) => this.clearLine(a.x, a.y + 2, b.x, b.y + 2));
     let from = { x: first.x, y: first.y - 8 };
     chain.forEach((target, i) => {
       const e = alive.find((en) => en.id === target.id)!;
@@ -659,7 +667,7 @@ export class Game {
     if (e.state === 'recover') { e.stateT -= dt; e.moving = false; if (e.stateT <= 0) e.state = 'chase'; return; }
 
     if (e.aggro) {
-      if (dist < e.def.reach + 6 && e.attackCd === 0) {
+      if (dist < e.def.reach + 6 && e.attackCd === 0 && this.clearLine(e.x, e.y - 4, p.x, p.y - 4)) {
         e.state = 'windup';
         e.stateT = e.def.windup;
         e.tx = p.x; e.ty = p.y;
@@ -696,7 +704,7 @@ export class Game {
     const p = this.player;
     const dist = Math.hypot(p.x - e.x, p.y - e.y);
     if (e.def.boss) { this.effects.addShake(5); this.effects.emit(e.x, e.y, 30, { colors: ['#c9cfdd', '#6a7190', '#3a3350'], speed: 80, max: 0.5 }); }
-    if (dist > e.def.reach + 8 || p.iframes > 0 || p.dash > 0) return;
+    if (dist > e.def.reach + 8 || p.iframes > 0 || p.dash > 0 || !this.clearLine(e.x, e.y - 4, p.x, p.y - 4)) return;
     const angleToEnemy = Math.atan2(e.y - p.y, e.x - p.x);
     const result = damageToPlayer(e.damage, armorValue(this.backpack), p.blocking, p.aim, angleToEnemy);
     p.hp -= result.damage;
