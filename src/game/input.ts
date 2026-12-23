@@ -2,7 +2,7 @@
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
-  mouse = { x: 0, y: 0, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false, wheel: 0 };
+  mouse = { x: 0, y: 0, shift: false, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false, wheel: 0 };
 
   constructor(private canvas: HTMLCanvasElement, private width: number, private height: number) {
     window.addEventListener('keydown', (e) => {
@@ -20,6 +20,7 @@ export class Input {
       if (e.button !== 0) return;
       this.mouse.down = true;
       this.mouse.clicked = true;
+      this.mouse.shift = e.shiftKey;
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 2) { this.mouse.rightDown = false; this.mouse.rightReleased = true; return; }

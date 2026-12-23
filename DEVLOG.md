@@ -2,6 +2,16 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13c: Shift click packs items (#46)
+
+- Second `wichtig` issue from the owner: moving loot into the backpack by dragging every single item was slow.
+- In the storage and loot windows, Shift + left click on an item in the list puts it into the first free spot of the backpack, top left first, turning it if it only fits rotated. Arrows fill up existing stacks first. If nothing fits, the game says "Kein Platz im Rucksack".
+- Shift + left click on an item in the backpack sends it straight back to the open list (storage or loot). In the plain backpack window it does nothing, so no item is thrown away by accident.
+- The help line at the bottom of the storage and loot windows shows the new shortcut.
+- The rule is `autoPlace` in `src/logic/backpack.ts`. New unit tests: an item that only fits rotated gets turned, the top left free spot is used first, and a full backpack stays exactly as it was.
+
+Metrics: no warnings before and after, weapon balance and dungeon numbers unchanged. JavaScript bundle 39.2 kB → 39.3 kB gzip.
+
 ## 2026-12-23 – Day 13b: walls stop every attack (#45)
 
 - The owner opened new issues with the label `wichtig` and asked for them right away. First the bug: some attacks went through walls.
