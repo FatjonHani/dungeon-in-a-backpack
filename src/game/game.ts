@@ -5,6 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, t
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { SoundBoard } from './audio';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
@@ -100,6 +101,8 @@ export class Game {
   dragOrigin: { x: number; y: number; rotation: number } | null = null;
   activeDrop: Drop | null = null;
   hasSave = false;
+  /** Sound effects and music (Web Audio, starts after the first key press). */
+  audio = new SoundBoard();
   /** Selected entry of the title menu. */
   menuIndex = 0;
   /** Screen pixels per game pixel; set by main.ts */
@@ -245,6 +248,9 @@ export class Game {
     this.toast.life -= dt;
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
+    this.audio.music(this.scene === 'title' || !this.dungeon ? 'title' : this.dungeon.biome);
+    this.audio.update();
+    if (this.input.wasPressed('n') && this.scene !== 'title') { const v = this.audio.toggleVolume(); this.say(v === 0 ? 'Ton aus' : v < 1 ? 'Ton leise' : 'Ton an'); }
     switch (this.scene) {
       case 'title': this.title.update(dt); this.updateTitle(); break;
       case 'explore': this.updateExplore(dt); break;
@@ -274,8 +280,8 @@ export class Game {
   // ---------------------------------------------------------------- title
   private updateTitle(): void {
     const menu = titleMenu(this.hasSave);
-    if (this.input.wasPressed('arrowup', 'w')) this.menuIndex = moveSelection(this.menuIndex, -1, menu.length);
-    if (this.input.wasPressed('arrowdown', 's')) this.menuIndex = moveSelection(this.menuIndex, 1, menu.length);
+    if (this.input.wasPressed('arrowup', 'w')) { this.menuIndex = moveSelection(this.menuIndex, -1, menu.length); this.audio.play('menu'); }
+    if (this.input.wasPressed('arrowdown', 's')) { this.menuIndex = moveSelection(this.menuIndex, 1, menu.length); this.audio.play('menu'); }
     this.menuIndex = Math.min(this.menuIndex, menu.length - 1);
     const choice = this.input.wasPressed('enter', ' ') ? menu[this.menuIndex] : this.hasSave && this.input.wasPressed('c') ? 'continue' : this.input.wasPressed('n') ? 'new' : null;
     if (choice === 'continue' && !this.load()) this.newGame();
@@ -313,6 +319,7 @@ export class Game {
     p.dashCd = Math.max(0, p.dashCd - dt);
     if (this.input.wasPressed(' ') && p.dashCd === 0) {
       p.dash = 0.18; p.dashCd = 0.75;
+      this.audio.play('dash');
       if (!len) { p.dx = Math.cos(p.aim); p.dy = Math.sin(p.aim); }
       this.effects.emit(p.x, p.y - 2, 10, { colors: ['#c9cfdd', '#6a7190'], speed: 25, max: 0.4 });
     }
@@ -380,6 +387,7 @@ export class Game {
     if (profile.style === 'drink') { if (item) this.drink(item); this.useCd = profile.cooldown; return; }
     this.useCd = profile.cooldown;
     if (profile.style === 'swing' || profile.style === 'thrust') {
+      this.audio.play(profile.style === 'thrust' ? 'thrust' : 'swing');
       this.swings.push({ t: 0, dur: profile.style === 'thrust' ? 0.16 : Math.min(0.28, 0.14 + profile.cooldown * 0.12), angle: p.aim, profile, hit: new Set() });
       return;
     }
@@ -389,6 +397,7 @@ export class Game {
     if (!this.clearLine(p.x, p.y - 2, ox, oy + 4)) { this.effects.emit(ox, oy, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 }); return; }
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
     this.recoil = 0.12;
+    this.audio.play(kind === 'arrow' ? 'shoot' : kind === 'shock' ? 'zap' : 'cast');
     this.effects.emit(ox, oy, kind === 'shock' ? 8 : 4, { colors: shotColors(kind), speed: kind === 'shock' ? 45 : 20, max: 0.3 });
     if (kind === 'shock') this.arcs.push({ points: jagged(ox, oy, ox + Math.cos(p.aim) * 14, oy + Math.sin(p.aim) * 14, 3), t: 0, life: 0.08 });
   }
@@ -398,6 +407,7 @@ export class Game {
     if (p.hp >= p.maxHp) { this.say('Leben ist schon voll'); return; }
     const heal = defOf(item).heal ?? 0;
     p.hp = Math.min(p.maxHp, p.hp + heal);
+    this.audio.play('drink');
     this.backpack.remove(item.uid);
     this.validateHands();
     this.effects.emit(p.x, p.y - 8, 22, { colors: ['#e9ffe9', '#6be07a', '#2f8a3e'], speed: 22, gravity: -40, max: 1 });
@@ -483,6 +493,7 @@ export class Game {
     const hit = rollHit(profile, e.armor, this.rng);
     e.hp -= hit.damage;
     e.flash = 0.12;
+    this.audio.play(hit.crit ? 'crit' : 'hit');
     if (!e.aggro) this.alert(e);
     e.status = applyElements(e.status, profile.elements);
     const kb = profile.knockback * (e.def.boss ? 0.25 : 1);
@@ -557,6 +568,7 @@ export class Game {
 
   private killEnemy(e: Enemy): void {
     e.alive = false;
+    this.audio.play(e.def.boss ? 'boss' : 'kill');
     this.effects.emit(e.x, e.y - 8, 34, { colors: e.def.id === 'slime' ? ['#c4ffcc', '#6be07a', '#2f8a3e'] : ['#ffffff', '#a9b0c8', '#6a7190'], speed: 60, gravity: 90 });
     this.effects.addShake(e.def.boss ? 6 : 2);
     this.freeze = e.def.boss ? 0.25 : 0.05;
@@ -612,6 +624,7 @@ export class Game {
         let grown = 0;
         for (let i = 0; i < u.steps; i++) if (this.backpack.upgrade()) grown++;
         if (grown) {
+          this.audio.play('upgrade');
           this.say(`Rucksack erweitert! Jetzt ${this.backpack.width}×${this.backpack.height}`);
           this.effects.text(p.x, p.y - 34, 'Rucksack +', '#ffd166');
         }
@@ -633,6 +646,7 @@ export class Game {
       c.y += Math.sin(a) * 180 * dt;
       if (Math.hypot(p.x - c.x, p.y - 10 - c.y) < 6) {
         c.t = -99;
+        this.audio.play('coin', 0.7);
         if (c.value) { p.gold += c.value; this.effects.text(p.x, p.y - 28, `+${c.value} Gold`, '#ffd166'); }
         this.effects.emit(p.x, p.y - 10, 2, { colors: ['#fff7c2', '#ffd166'], speed: 15, max: 0.3 });
       }
@@ -690,6 +704,7 @@ export class Game {
       if (dist < e.def.reach + 6 && e.attackCd === 0 && this.clearLine(e.x, e.y - 4, p.x, p.y - 4)) {
         e.state = 'windup';
         e.stateT = e.def.windup;
+        if (Math.hypot(e.x - this.player.x, e.y - this.player.y) < 160) this.audio.play('warn', e.def.boss ? 1.5 : 0.8);
         e.tx = p.x; e.ty = p.y;
         e.attackCd = e.cooldown + e.def.windup;
         return;
@@ -744,6 +759,7 @@ export class Game {
       o.aggro = true;
       o.wait = 0;
       this.effects.text(o.x, o.y - 22, '!', '#ff4d3d');
+      this.audio.play(o.def.boss ? 'boss' : 'alert');
       if (o.def.boss) { this.bossIntro = 2; this.effects.addShake(4); }
     }
   }
@@ -763,15 +779,17 @@ export class Game {
     if (result.blocked) {
       this.effects.emit(p.x + Math.cos(p.aim) * 8, p.y - 10 + Math.sin(p.aim) * 8, 14, { colors: ['#ffffff', '#7ff3ff', '#5b9cff'], speed: 60, max: 0.4 });
       this.effects.text(p.x, p.y - 30, 'Geblockt', '#7ff3ff');
+      this.audio.play('block');
       this.effects.addShake(1.5);
     } else {
       p.hurt = 0.3;
+      this.audio.play('hurt');
       this.effects.emit(p.x, p.y - 10, 12, { colors: ['#ffdddd', '#ff4d6a', '#7a1f28'], speed: 45 });
       this.effects.text(p.x, p.y - 30, `-${result.damage}`, '#ff4d6a');
       this.effects.addShake(3);
       this.effects.flash = 0.6;
     }
-    if (p.hp <= 0) { p.hp = 0; this.scene = 'dead'; }
+    if (p.hp <= 0) { p.hp = 0; this.scene = 'dead'; this.audio.play('death'); }
   }
 
   // ---------------------------------------------------------------- interaction
@@ -790,6 +808,7 @@ export class Game {
     if (!prop) return;
     if (prop.kind === 'chest' && !prop.opened) {
       prop.opened = true;
+      this.audio.play(prop.treasure ? 'treasure' : 'chest');
       const glow = prop.treasure ? TREASURE_GLOW : CHEST_GLOW;
       this.effects.emit(prop.x, prop.y - 8, prop.treasure ? 40 : 24, { colors: glow.colors, speed: prop.treasure ? 55 : 40, gravity: 60 });
       this.effects.glowBurst(prop.x, prop.y - 8, glow.colors, prop.treasure ? 26 : 16);
@@ -798,6 +817,7 @@ export class Game {
     } else if (prop.kind === 'storage' || prop.kind === 'campfire') {
       this.player.hp = this.player.maxHp;
       this.checkpoint = { x: prop.x, y: prop.y + 10 };
+      this.audio.play('rest');
       const colors = prop.kind === 'storage' ? CHECKPOINT_GLOW.colors : ['#fff3b0', '#ffa030', '#ff5a1f'];
       this.effects.emit(prop.x, prop.y - 6, 30, { colors, speed: 30, gravity: -20 });
       this.effects.glowBurst(prop.x, prop.y - 8, colors, 14);
@@ -809,10 +829,12 @@ export class Game {
       this.startRun();
       this.effects.glowBurst(this.player.x, this.player.y - 10, PORTAL_GLOW.colors, 24);
       this.say('Zuhause! Alle Beute liegt im Lager.');
+      this.audio.play('portal');
       this.openInventory('stash');
     } else if (prop.kind === 'stairs') {
       if (!this.bossDefeated) { this.say('Besiege zuerst den Boss!'); return; }
       this.floor++;
+      this.audio.play('stairs');
       this.enterFloor();
       this.save();
       this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`);
@@ -1588,7 +1610,7 @@ export class Game {
     if (held) this.text(itemLabel(held), W / 2, H - 28, hasTier(defOf(held)) ? TIERS[held.tier].color : '#ffffff', 'center', 6);
     if (held && defOf(held).kind === 'ranged') { const arrows = arrowCount(this.backpack); this.text(`${arrows} Pfeile`, bx + HOTBAR * 22 + 6, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6); }
     if (p.dashCd > 0) { c.fillStyle = '#4c4568'; c.fillRect(bx - 18, H - 8, 12, 3); c.fillStyle = '#7ff3ff'; c.fillRect(bx - 18, H - 8, Math.round(12 * (1 - p.dashCd / 0.75)), 3); }
-    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
+    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  N Ton', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
   }
 
   private renderToast(): void {
@@ -1726,7 +1748,7 @@ export class Game {
     if (this.invMode === 'loot') {
       const taken = this.lootBefore.filter((item) => !this.list.includes(item));
       const glow = bestGlow(taken);
-      if (glow) this.effects.glowBurst(this.player.x, this.player.y - 12, glow.colors, 10 + glow.rank * 4);
+      if (glow) { this.effects.glowBurst(this.player.x, this.player.y - 12, glow.colors, 10 + glow.rank * 4); this.audio.play('loot'); }
       if (this.activeDrop) {
         this.activeDrop.items = this.list;
         if (!this.list.length) this.drops = this.drops.filter((d) => d !== this.activeDrop);
