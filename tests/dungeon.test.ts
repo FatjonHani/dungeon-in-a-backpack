@@ -32,15 +32,15 @@ describe('dungeon generation', () => {
     }
   });
 
-  it('always has exactly one boss and a checkpoint at the start', () => {
+  it('always has exactly one boss and the storage chest at the start', () => {
     for (let seed = 1; seed <= 50; seed++) {
       const d = generateDungeon(seed, 1);
       expect(d.spawns.filter((s) => s.kind === 'enemy' && s.enemy === 'orc')).toHaveLength(1);
-      expect(d.spawns.some((s) => s.kind === 'checkpoint' && d.rooms[s.room].role === 'start')).toBe(true);
+      expect(d.spawns.some((s) => s.kind === 'storage' && d.rooms[s.room].role === 'start')).toBe(true);
     }
   });
 
-  it('can reach every enemy, chest and checkpoint from the start (200 seeds)', () => {
+  it('can reach every enemy, chest and campfire from the start (200 seeds)', () => {
     for (let seed = 1; seed <= 200; seed++) expect(allRoomsReachable(generateDungeon(seed, 1 + (seed % 3)))).toBe(true);
   });
 });

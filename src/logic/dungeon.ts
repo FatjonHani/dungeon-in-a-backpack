@@ -1,3 +1,4 @@
+import { restSpot, type RestSpot } from './run';
 import { createRng, type Rng } from './rng';
 import { cellsOf, rotateTimes, SHAPES, TETROMINOES, type ShapeName } from './shapes';
 import type { EnemyId } from './combat';
@@ -18,7 +19,7 @@ export type Room = { id: number; shape: ShapeName; cells: Array<[number, number]
 export type Spawn =
   | { kind: 'enemy'; enemy: EnemyId; x: number; y: number; room: number }
   | { kind: 'chest'; x: number; y: number; room: number; treasure?: boolean }
-  | { kind: 'checkpoint'; x: number; y: number; room: number }
+  | { kind: RestSpot; x: number; y: number; room: number }
   | { kind: 'stairs'; x: number; y: number; room: number };
 
 /** Neon crystal colors: crystal blue, ruby red, toxic green. */
@@ -241,7 +242,8 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSi
   const deadEnds = new Set(deadEndRooms(dungeon).map((r) => r.id));
   const normalEnemies: EnemyId[] = floor === 1 ? ['slime', 'slime', 'skeleton', 'pumpkin'] : ['slime', 'skeleton', 'pumpkin', 'zombie'];
   for (const room of rooms) {
-    if (room.role === 'start' || room.role === 'checkpoint') dungeon.spawns.push({ kind: 'checkpoint', ...freeTile(room), room: room.id });
+    const rest = restSpot(room.role, floor);
+    if (rest) dungeon.spawns.push({ kind: rest, ...freeTile(room), room: room.id });
     if (room.role === 'boss') {
       dungeon.spawns.push({ kind: 'enemy', enemy: 'orc', ...freeTile(room), room: room.id });
       dungeon.spawns.push({ kind: 'stairs', ...freeTile(room), room: room.id });
