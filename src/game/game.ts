@@ -279,7 +279,7 @@ export class Game {
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
     if (this.scene === 'smith') this.renderSmith();
-    if (this.scene !== 'map') this.renderToast();
+    if (this.scene !== 'map' && this.scene !== 'smith') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
   }
 
@@ -2143,8 +2143,8 @@ export class Game {
     const weaponName = weapon ? itemLabel(weapon) : 'keine Waffe in der Hand';
     const sockets = weapon?.sockets?.length ?? 0;
     const entries: Array<[string, string]> = [
-      ['Steine verschmelzen', fusion.made.length ? `3 gleiche → 1 besserer: ${fusion.made.map(gemName).join(', ')}  (${fusion.cost} Gold)` : 'Braucht 3 gleiche Steine (Rucksack oder Lager) und Gold'],
-      [`Steine einsetzen: ${weaponName}`, plan.gems.length ? `${plan.gems.map(gemName).join(', ')} für immer in die Waffe  (${plan.cost} Gold)` : `Steine an die Waffe legen  Fassungen ${sockets}/${MAX_SOCKETS}`],
+      ['Steine verschmelzen', fusion.made.length ? `${fusion.made.map(gemName).join(', ')}  (${fusion.cost} G)` : '3 gleiche Steine (Rucksack, Lager) + Gold'],
+      [`Einsetzen: ${weaponName}`, plan.gems.length ? `${plan.gems.map(gemName).join(', ')}  (${plan.cost} G)` : `Steine an die Waffe legen  Fassung ${sockets}/${MAX_SOCKETS}`],
       ['Gehen', ''],
     ];
     entries.forEach(([label, info], i) => {
@@ -2154,6 +2154,7 @@ export class Game {
       this.text(label, x + 26, ly, on ? '#ffffff' : '#a9b0c8', 'left', 7);
       if (info) this.text(info, x + 26, ly + 11, on ? '#ffb070' : '#6a7190', 'left', 5);
     });
+    if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 20, '#ffd166', 'center', 6);
     this.text('Pfeile wählen  Enter ausführen  Esc zurück', W / 2, y + h - 8, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 

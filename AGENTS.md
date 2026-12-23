@@ -91,6 +91,10 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/biome.ts` | Which biome a floor has (stone, ice, lava), biome names and crystal colors |
 | `src/logic/dungeon.ts` | Floor generation from block shaped rooms (grid grows per floor), treasure chests in dead ends, torches and neon crystal clusters |
 | `src/logic/decor.ts` | Room themes (hall, storage, crypt, plain), floor styles, flame color per floor, columns, crates and skulls |
+| `src/logic/gems.ts` | Gem grades, no stacking of the same element, combos, fusion and sockets at the smith |
+| `src/logic/ai.ts` | Enemy path finding (flow field) and packs |
+| `src/logic/map.ts` | Map: fog of war, which markers show, map scale, icon pixels |
+| `src/logic/menu.ts` | Title menu entries and arrow key selection |
 | `src/logic/run.ts` | The run loop: storage only at home, campfires, what death costs, the portal home |
 | `src/logic/loot.ts` | What chests, treasure chests, enemies and bosses drop |
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
@@ -100,6 +104,8 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/render/glitter.ts` | Pure helpers for loot glitter: rarity and gem colors, rate and brightness per rarity, firefly fade and wobble |
 | `src/render/depth.ts` | Pure helpers for depth: floor details, wall shadows, sprite shadows, parallax dust, light shafts |
 | `src/render/biomes.ts` | Pure helpers for biome looks: tint, light colors, lava cracks, frost, icicles, fountains, snow and embers |
-| `src/render/camp.ts` | Pure pixel helpers for the animated campfire and the portal home |
+| `src/render/camp.ts` | Pure pixel helpers for the animated campfire, the portal home and the smith's anvil |
+| `src/render/sound.ts` | Sound recipes (synthesizer layers), music per biome, volume steps |
+| `src/game/audio.ts` | Plays sounds and music with the Web Audio API |
 | `src/render/sprites.ts` | Sprite atlas and handmade fallback sprites |
 | `scripts/metrics.ts` | Seconds to kill every enemy with every weapon, dungeon and bundle measurements |
