@@ -1590,6 +1590,15 @@ export class Game {
       if (slot >= 0) { this.hotbar[slot] = null; return; }
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
       const placed = fx >= 0 && fy >= 0 ? bag.itemAt(fx, fy) : undefined;
+      const quick = m.shift && this.invMode !== 'bag';
+      if (placed && quick) {
+        // Shift click: straight back into the open chest or loot list
+        bag.remove(placed.item.uid);
+        placed.item.rotation = 0;
+        this.list.push(placed.item);
+        this.validateHands();
+        return;
+      }
       if (placed) {
         this.dragOrigin = { x: placed.x, y: placed.y, rotation: placed.item.rotation };
         bag.remove(placed.item.uid);
@@ -1597,6 +1606,13 @@ export class Game {
         return;
       }
       const index = this.listIndexAt(m.x, m.y);
+      if (index >= 0 && quick) {
+        // Shift click: into the first free spot of the backpack, any rotation
+        const item = this.list[index];
+        if (bag.autoPlace(item)) this.list.splice(index, 1);
+        else this.say('Kein Platz im Rucksack');
+        return;
+      }
       if (index >= 0) {
         const item = this.list.splice(index, 1)[0];
         this.drag = { item, from: 'list', rotation: item.rotation };
@@ -1759,7 +1775,7 @@ export class Game {
     });
     const held = handProfile(bag, this.activeItem());
     this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  In der Hand ${held.damage} Schaden  Rüstung ${armorValue(bag)}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
-    this.text('Ziehen: verschieben  Maus auf Item + 1-5: Leiste  R: drehen', 8, H - 6, 'rgba(201,207,221,0.7)', 'left', 6);
+    this.text(this.invMode === 'bag' ? 'Ziehen: verschieben  Maus auf Item + 1-5: Leiste  R: drehen' : 'Ziehen  Shift+Klick: schnell packen  1-5: Leiste  R: drehen', 8, H - 6, 'rgba(201,207,221,0.7)', 'left', 6);
     c.fillStyle = '#5a3a26'; c.fillRect(W - 66, 6, 60, 14);
     this.text('Fertig', W - 36, 16, '#ffffff', 'center', 6);
     const m = this.input.mouse;
