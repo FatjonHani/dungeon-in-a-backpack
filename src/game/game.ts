@@ -8,6 +8,7 @@ import { moveSelection, titleMenu } from '../logic/menu';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
 import { SoundBoard } from './audio';
+import { battleLevel, fireLevel } from '../render/sound';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
@@ -260,6 +261,7 @@ export class Game {
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
     this.audio.music(this.scene === 'title' || !this.dungeon || this.floor === HUB_FLOOR ? 'title' : this.dungeon.biome);
+    this.updateSoundscape();
     this.audio.update();
     if (this.input.wasPressed('n') && this.scene !== 'title') { const v = this.audio.toggleVolume(); this.say(v === 0 ? 'Ton aus' : v < 1 ? 'Ton leise' : 'Ton an'); }
     switch (this.scene) {
@@ -412,7 +414,7 @@ export class Game {
     if (!this.clearLine(p.x, p.y - 2, ox, oy + 4)) { this.effects.emit(ox, oy, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 }); return; }
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
     this.recoil = 0.12;
-    this.audio.play(kind === 'arrow' ? 'shoot' : kind === 'shock' ? 'zap' : 'cast');
+    this.audio.play(kind === 'arrow' ? 'shoot' : kind === 'shock' ? 'zap' : kind === 'fire' ? 'fireball' : kind === 'ice' ? 'frost' : 'cast');
     this.effects.emit(ox, oy, kind === 'shock' ? 8 : 4, { colors: shotColors(kind), speed: kind === 'shock' ? 45 : 20, max: 0.3 });
     if (kind === 'shock') this.arcs.push({ points: jagged(ox, oy, ox + Math.cos(p.aim) * 14, oy + Math.sin(p.aim) * 14, 3), t: 0, life: 0.08 });
   }
@@ -494,6 +496,7 @@ export class Game {
     const chain = chainTargets({ id: first.id, x: first.x, y: first.y - 6 }, alive.map((e) => ({ id: e.id, x: e.x, y: e.y - 6 })), undefined, undefined, (a, b) => this.clearLine(a.x, a.y + 2, b.x, b.y + 2));
     let from = { x: first.x, y: first.y - 8 };
     chain.forEach((target, i) => {
+      this.audio.play('zapJump', 0.9 - i * 0.2);
       const e = alive.find((en) => en.id === target.id)!;
       const to = { x: e.x, y: e.y - 8 };
       this.arcs.push({ points: jagged(from.x, from.y, to.x, to.y, 7), t: 0, life: 0.22 + i * 0.05 });
@@ -682,6 +685,7 @@ export class Game {
     if (e.dotT >= 1) {
       e.dotT = 0;
       const dps = statusDps(e.status);
+      if (e.status.burn > 0) this.audio.play('burn', 0.7);
       if (dps > 0) {
         e.hp -= dps;
         this.effects.text(e.x + 8, e.y - 20, `${dps}`, e.status.burn > 0 ? '#ff8a3d' : '#9bff5c');
@@ -766,6 +770,21 @@ export class Game {
       this.moveBody(a, (-dx / dist) * push, (-dy / dist) * push);
       this.moveBody(b, (dx / dist) * push, (dy / dist) * push);
     }
+  }
+
+  /** Music and ambience follow the fight and the place: drums when enemies hunt you, fire crackling near flames, wind in the ice cave, rumble in the lava pit. */
+  private updateSoundscape(): void {
+    if (this.scene === 'title' || !this.dungeon) { this.audio.setBattle(0); this.audio.setAmbient(0, 0, 0); return; }
+    const p = this.player;
+    const hunting = this.enemies.filter((e) => e.alive && e.aggro && Math.hypot(e.x - p.x, e.y - p.y) < 220).length;
+    const boss = this.enemies.some((e) => e.alive && e.def.boss && e.aggro);
+    this.audio.setBattle(this.scene === 'dead' ? 0 : battleLevel(hunting, boss));
+    let fire = 0;
+    for (const t of this.dungeon.torches) fire = Math.max(fire, fireLevel(Math.hypot(t.x * T + 8 - p.x, t.y * T + 8 - p.y)) * 0.6);
+    for (const pr of this.props) if (pr.kind === 'campfire' || pr.kind === 'smith') fire = Math.max(fire, fireLevel(Math.hypot(pr.x - p.x, pr.y - p.y)));
+    const biome = this.floor === HUB_FLOOR ? 'stone' : this.dungeon.biome;
+    if (biome === 'lava') fire = Math.max(fire, 0.45);
+    this.audio.setAmbient(fire, biome === 'ice' ? 0.8 : 0, biome === 'lava' ? 0.8 : 0);
   }
 
   /** An enemy spots the player and wakes its pack: a red "!" over every enemy that joins. */

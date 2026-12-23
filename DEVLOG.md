@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13l: dark, driving music and sounds for fire, ice and lightning
+
+- Owner feedback on the first music: cute, but more like lo-fi to fall asleep to. It should sound like action in an anime fight, or creepy and tense. Fire should crackle, ice should howl like cold wind, lightning should really zap.
+- The music now has two layers. The dread layer always plays: a dark drone of slightly out of tune saw waves behind a filter that slowly opens and closes, a heartbeat and eerie bells. The battle layer fades in as soon as enemies hunt you (more enemies, louder) and runs at full power in the boss fight: fast drums (kick, snare, sixteenth hi-hats), a driving bass line in a minor key with a tritone for tension, and hard chord stabs. Every place has its own key and tempo: stone in E at 140 BPM, ice in F sharp at 132, the lava pit in D at 150. When the fight is over, the drums fade out slowly.
+- Ambience: torches, campfires and the forge crackle with random pops that get louder and denser the closer you are; the ice cave howls with a wind that rises and falls; the lava pit rumbles deep and crackles everywhere.
+- New effects: lightning is a bright double crack with a buzzing sweep and a low thump, and every jump of a chain lightning snaps again. The fire staff roars with crackles on top, the frost staff hisses like a cold gust with a glassy shimmer, and burning enemies crackle.
+- Free sound packs: from this environment only GitHub and the package registries are reachable, and the CC0 packs found there are unofficial copies of unclear origin, so all sounds stay synthesized with the Web Audio API (no files, and they fit the retro look).
+- Patterns and helpers live in `src/render/sound.ts` (tracks, drums, bass, chord stabs, bells, battle and fire levels), playback in `src/game/audio.ts`. New unit tests in `tests/sound.test.ts`.
+
+Metrics: no warnings before and after. JavaScript bundle 48.6 kB → 49.9 kB gzip.
+
 ## 2026-12-23 – Day 13k: a clearer smith window
 
 - Owner feedback: the smith window was hard to read, long lines of text overflowed the panel.
