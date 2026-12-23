@@ -18,7 +18,7 @@ export function roomVisibility(d: Dungeon, explored: Set<number>): Visibility[] 
   return vis;
 }
 
-export type MarkerKind = 'boss' | 'chest' | 'treasure' | 'loot' | 'storage' | 'campfire' | 'portal' | 'stairs';
+export type MarkerKind = 'boss' | 'chest' | 'treasure' | 'loot' | 'storage' | 'campfire' | 'portal' | 'stairs' | 'smith';
 
 export type MarkerSource = { kind: MarkerKind; room: number; opened?: boolean };
 
@@ -47,5 +47,6 @@ export const MAP_ICONS: Record<MarkerKind, { rows: string[]; color: string; ligh
   storage: { rows: ['.....', '#####', '#+++#', '#####', '#####'], color: '#2c8fbf', light: '#7ff3ff' },
   campfire: { rows: ['..+..', '.+#+.', '.###.', '#.#.#', '.#.#.'], color: '#ff8a3d', light: '#fff3b0' },
   portal: { rows: ['.###.', '#+.+#', '#.+.#', '#+.+#', '.###.'], color: '#b06bff', light: '#7ff3ff' },
+  smith: { rows: ['.....', '#####', '.###.', '..#..', '.###.'], color: '#9a9ab8', light: '#ff9a4a' },
   stairs: { rows: ['....#', '...##', '..###', '.####', '#####'], color: '#b78aff', light: '#ffffff' },
 };

@@ -19,7 +19,7 @@ export type Room = { id: number; shape: ShapeName; cells: Array<[number, number]
 export type Spawn =
   | { kind: 'enemy'; enemy: EnemyId; x: number; y: number; room: number }
   | { kind: 'chest'; x: number; y: number; room: number; treasure?: boolean }
-  | { kind: RestSpot; x: number; y: number; room: number }
+  | { kind: RestSpot | 'smith'; x: number; y: number; room: number }
   | { kind: 'stairs'; x: number; y: number; room: number };
 
 /** Neon crystal colors: crystal blue, ruby red, toxic green. */
@@ -260,6 +260,8 @@ export function generateDungeon(seed: number, floor = 1, gridWidth = floorGridSi
   for (const room of rooms) {
     const rest = restSpot(room.role, floor);
     if (rest) dungeon.spawns.push({ kind: rest, ...freeTile(room), room: room.id });
+    // the smith works at home, next to the storage chest
+    if (rest === 'storage') dungeon.spawns.push({ kind: 'smith', ...freeTile(room), room: room.id });
     if (room.role === 'boss') {
       dungeon.spawns.push({ kind: 'enemy', enemy: 'orc', ...freeTile(room), room: room.id });
       dungeon.spawns.push({ kind: 'stairs', ...freeTile(room), room: room.id });

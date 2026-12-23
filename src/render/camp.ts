@@ -75,3 +75,18 @@ export function portalPixels(t: number): Pixel[] {
   }
   return px;
 }
+
+/** The smith's anvil with a glowing blade on it; `heat` (0..1) makes the blade glow brighter. */
+export function anvilPixels(heat: number): Pixel[] {
+  const px: Pixel[] = [];
+  const row = (y: number, x0: number, x1: number, c: string) => { for (let x = x0; x <= x1; x++) px.push({ x, y, c }); };
+  // wooden block
+  row(-1, -4, 4, '#4a2a18'); row(-2, -4, 4, '#6a4026'); row(-3, -4, 4, '#7a4a28');
+  // anvil: foot, waist, body with a horn to the left and a light top edge
+  row(-4, -5, 5, '#3a3a4e'); row(-5, -3, 3, '#4a4a60'); row(-6, -2, 2, '#4a4a60');
+  row(-7, -6, 5, '#5a5a74'); row(-8, -8, 6, '#6a6a88'); row(-9, -7, 6, '#9a9ab8');
+  // the hot blade: white at the core, orange at the ends
+  const hot = heat > 0.6 ? '#fffbe0' : '#ffe066';
+  row(-10, -3, 3, '#ff8a3d'); row(-10, -1, 1, hot);
+  return px;
+}

@@ -1,6 +1,7 @@
 import { Backpack } from './backpack';
 import { defOf, TIER_ORDER, TIERS, type Element, type Item, type Tier } from './items';
 import type { Rng } from './rng';
+import { comboFor, elementPower } from './gems';
 
 /** How an item behaves when you use it from your hand. */
 export type Style = 'swing' | 'thrust' | 'shoot' | 'cast' | 'block' | 'drink' | 'none';
@@ -20,6 +21,10 @@ export type HandProfile = {
   critChance: number;
   /** how many enemies an arrow flies through after the first one */
   pierce: number;
+  /** strength per element from gems: 1 rough, 2 cut, 3 perfect */
+  power?: Partial<Record<Element, number>>;
+  /** name of the gem combo on this weapon, if any */
+  combo?: string;
 };
 
 const FISTS: HandProfile = { style: 'swing', damage: 2, cooldown: 0.45, reach: 14, arc: 90, knockback: 40, projectileSpeed: 0, elements: [], critChance: 0.05, pierce: 0 };
@@ -43,13 +48,19 @@ export function handProfile(backpack: Backpack, item: Item | undefined): HandPro
   if (!item) return { ...FISTS };
   const def = defOf(item);
   const multiplier = TIERS[item.tier].multiplier;
-  const elements = backpack.find(item.uid) ? backpack.elementsFor(item.uid) : [];
-  if (def.element) elements.push(def.element);
-  const critChance = 0.05 + 0.12 * elements.filter((e) => e === 'crit').length;
-  const damage = Math.round((def.damage ?? 0) * multiplier);
-  if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], damage, elements, critChance };
-  if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, cooldown: def.cooldown ?? 0.6, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, ...RANGED[def.id], elements, critChance };
-  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: def.cooldown ?? 0.9, reach: 0, arc: 0, knockback: 30, projectileSpeed: def.element === 'shock' ? 300 : 150, elements, critChance };
+  // gems touching the weapon and gems set by the smith; the same element twice counts once
+  const gems = [...(backpack.find(item.uid) ? backpack.gemsFor(item.uid) : []), ...(item.sockets ?? [])];
+  const power = elementPower(gems);
+  const gemElements = Object.keys(power) as Element[];
+  const elements = [...gemElements];
+  if (def.element && !elements.includes(def.element)) elements.push(def.element);
+  const critChance = 0.05 + 0.12 * (power.crit ?? 0);
+  const combo = comboFor(gemElements);
+  const damage = Math.round((def.damage ?? 0) * multiplier * (1 + (combo?.damage ?? 0)));
+  const extra = { power, combo: combo?.name };
+  if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], damage, elements, critChance, ...extra };
+  if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, cooldown: def.cooldown ?? 0.6, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, ...RANGED[def.id], elements, critChance, ...extra };
+  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: def.cooldown ?? 0.9, reach: 0, arc: 0, knockback: 30, projectileSpeed: def.element === 'shock' ? 300 : 150, elements, critChance, ...extra };
   if (def.kind === 'armor' && def.id === 'shield') return { ...FISTS, style: 'block', damage: 0, cooldown: 0, reach: 0, arc: 140, knockback: 0, elements: [], critChance: 0 };
   if (def.kind === 'potion') return { ...FISTS, style: 'drink', damage: 0, cooldown: 0.5, reach: 0, arc: 0, knockback: 0, elements: [], critChance: 0 };
   return { ...FISTS, style: 'none', damage: 0 };
@@ -127,12 +138,13 @@ export function damageToPlayer(raw: number, armor: number, blocking: boolean, ai
 export type Status = { burn: number; poison: number; slow: number };
 
 /** Applies elements of a hit to an enemy's status. */
-export function applyElements(status: Status, elements: Element[]): Status {
+export function applyElements(status: Status, elements: Element[], power: Partial<Record<Element, number>> = {}): Status {
   const next = { ...status };
-  for (const element of elements) {
-    if (element === 'fire') next.burn = 3;
-    if (element === 'ice') next.slow = 2;
-    if (element === 'poison') next.poison = Math.min(5, next.poison + 1);
+  for (const element of new Set(elements)) {
+    const level = power[element] ?? 1;
+    if (element === 'fire') next.burn = Math.max(next.burn, 2 + level);
+    if (element === 'ice') next.slow = Math.max(next.slow, 1 + level);
+    if (element === 'poison') next.poison = Math.min(5, next.poison + level);
   }
   return next;
 }

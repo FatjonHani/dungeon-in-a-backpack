@@ -143,18 +143,19 @@ export class Backpack {
     return this.fineWidth * this.fineHeight - this.occupancy().size;
   }
 
-  /** Elements a weapon receives from gems that touch it (edge to edge, on the quarter grid). */
-  elementsFor(uid: number): Element[] {
+  /** Gems that touch a weapon (edge to edge, on the quarter grid). */
+  gemsFor(uid: number): Item[] {
     const weapon = this.find(uid);
     if (!weapon || !isWeapon(defOf(weapon.item))) return [];
     const weaponCells = new Set(Backpack.footprint(weapon.item, weapon.x, weapon.y).map(([x, y]) => `${x},${y}`));
-    const elements: Element[] = [];
-    for (const p of this.placements) {
+    return this.placements.filter((p) => {
       const def = defOf(p.item);
-      if (def.kind !== 'gem' || !def.element) continue;
-      const touches = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => weaponCells.has(`${p.x + dx},${p.y + dy}`));
-      if (touches) elements.push(def.element);
-    }
-    return elements;
+      return def.kind === 'gem' && !!def.element && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => weaponCells.has(`${p.x + dx},${p.y + dy}`));
+    }).map((p) => p.item);
+  }
+
+  /** Elements a weapon receives from gems that touch it. */
+  elementsFor(uid: number): Element[] {
+    return this.gemsFor(uid).map((g) => defOf(g).element!);
   }
 }
