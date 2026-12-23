@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13f: arrow keys in the title menu (#54)
+
+- New `wichtig` request from the owner: the title menu must work with the arrow keys.
+- Up and down (or W and S) move the selection, the selected entry blinks between the two blinking arrows, the others are dimmed, and Enter or Space starts it. A small hint line explains the keys. C and N still work as shortcuts.
+- With a save game, "Weiterspielen" is the first and selected entry, so pressing Enter no longer starts a new game by accident.
+- The rules live in the new `src/logic/menu.ts` (entries, wrapping selection) with tests in `tests/menu.test.ts`.
+
+Metrics: no warnings before and after. JavaScript bundle 41.3 kB → 41.6 kB gzip.
+
 ## 2026-12-23 – Day 13e: readable map with icons, fog of war and a minimap (#10)
 
 - Fourth `wichtig` request: the owner wants the boss and items marked on the map so they are found faster. Before, the map showed rooms as plain blocks with 4 pixel colored dots.
