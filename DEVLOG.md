@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13b: walls stop every attack (#45)
+
+- The owner opened new issues with the label `wichtig` and asked for them right away. First the bug: some attacks went through walls.
+- Causes: melee swings only checked distance and angle, lightning jumped to any enemy in range, enemies wound up and hit the knight through a wall, and fast arrows (longbow 330 pixels per second) could skip over a wall that is only one tile thick on a slow frame, because only the end point of each frame was checked.
+- New rule `hasLineOfSight` in `src/logic/dungeon.ts`: samples the straight line between two points every 3 pixels against walls, columns and crates. Melee hits, lightning jumps (`chainTargets` takes a `canJump` check), enemy windups and enemy hits all use it. Shots check the whole way they flew in a frame, and a shot fired straight into a wall bursts at once.
+- New unit tests in `tests/walls.test.ts`: open floor is visible, a wall one tile thick blocks both ways on 50 floors, columns and crates block, lightning skips an enemy behind a wall and takes the next one.
+
+Metrics: no warnings before and after, weapon balance and dungeon numbers unchanged. JavaScript bundle 39.1 kB → 39.2 kB gzip.
+
 ## 2026-12-23 – Day 13: home storage, campfires, death costs the backpack, portal home (part 1 of #28)
 
 - #16 part 1 is done, so the next core issue is #28. The owner's main complaint: you get strong too fast, because there was a blue storage chest in the start room and in the middle of every floor, so gear could be swapped all the time and dying only cost half the gold.

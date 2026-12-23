@@ -61,6 +61,22 @@ export function isWalkable(d: Dungeon, x: number, y: number): boolean {
   return tileAt(d, x, y) !== TILE_WALL && !d.solid.has(y * d.width + x);
 }
 
+/** Pixels per tile in the game world. */
+export const TILE_PX = 16;
+
+/**
+ * True when nothing solid (wall, column, crate) lies on the straight line between two points in
+ * world pixels. Attacks use it so that no hit goes through a wall.
+ */
+export function hasLineOfSight(d: Dungeon, x1: number, y1: number, x2: number, y2: number): boolean {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+  for (let i = 0; i <= steps; i++) {
+    const x = x1 + ((x2 - x1) * i) / steps, y = y1 + ((y2 - y1) * i) / steps;
+    if (!isWalkable(d, Math.floor(x / TILE_PX), Math.floor(y / TILE_PX))) return false;
+  }
+  return true;
+}
+
 /** Which room (id) a tile belongs to, or -1. */
 export function roomAtTile(d: Dungeon, x: number, y: number): number {
   const gx = Math.floor(x / ROOM_TILES);
