@@ -1748,7 +1748,7 @@ export class Game {
       }
     } else {
       const target = this.dropTarget();
-      if (target && bag.place(item, target.x, target.y)) { /* placed */ }
+      if (target && bag.placeStacked(item, target.x, target.y)) { /* placed or stacked onto the arrows in the backpack */ }
       else if (this.overList()) this.list.push(item);
       else putBack();
     }
