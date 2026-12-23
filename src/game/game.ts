@@ -4,6 +4,7 @@ import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, ti
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
+import { moveSelection, titleMenu } from '../logic/menu';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
 import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
@@ -98,6 +99,8 @@ export class Game {
   dragOrigin: { x: number; y: number; rotation: number } | null = null;
   activeDrop: Drop | null = null;
   hasSave = false;
+  /** Selected entry of the title menu. */
+  menuIndex = 0;
   /** Screen pixels per game pixel; set by main.ts */
   pixelScale = 1;
 
@@ -269,12 +272,17 @@ export class Game {
 
   // ---------------------------------------------------------------- title
   private updateTitle(): void {
-    if (this.input.wasPressed('enter', ' ')) this.newGame();
-    if (this.hasSave && this.input.wasPressed('c') && !this.load()) this.newGame();
+    const menu = titleMenu(this.hasSave);
+    if (this.input.wasPressed('arrowup', 'w')) this.menuIndex = moveSelection(this.menuIndex, -1, menu.length);
+    if (this.input.wasPressed('arrowdown', 's')) this.menuIndex = moveSelection(this.menuIndex, 1, menu.length);
+    this.menuIndex = Math.min(this.menuIndex, menu.length - 1);
+    const choice = this.input.wasPressed('enter', ' ') ? menu[this.menuIndex] : this.hasSave && this.input.wasPressed('c') ? 'continue' : this.input.wasPressed('n') ? 'new' : null;
+    if (choice === 'continue' && !this.load()) this.newGame();
+    else if (choice === 'new') this.newGame();
   }
 
   private renderTitle(): void {
-    this.title.render(this.ctx, this.lighting, this.time, this.hasSave, (x, y) => this.drawTorch(x, y));
+    this.title.render(this.ctx, this.lighting, this.time, titleMenu(this.hasSave), this.menuIndex, (x, y) => this.drawTorch(x, y));
   }
 
   // ---------------------------------------------------------------- explore
