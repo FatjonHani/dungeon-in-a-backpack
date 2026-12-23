@@ -149,9 +149,10 @@ export type ChainTarget = { id: number; x: number; y: number };
 
 /**
  * Order in which a lightning hit jumps from the first target to nearby enemies:
- * always to the nearest enemy that was not hit yet, within range of the last one.
+ * always to the nearest enemy that was not hit yet, within range of the last one. `canJump` can
+ * forbid a jump, for example through a wall.
  */
-export function chainTargets(first: ChainTarget, others: ChainTarget[], jumps = CHAIN.jumps, range = CHAIN.range): ChainTarget[] {
+export function chainTargets(first: ChainTarget, others: ChainTarget[], jumps = CHAIN.jumps, range = CHAIN.range, canJump: (a: ChainTarget, b: ChainTarget) => boolean = () => true): ChainTarget[] {
   const chain: ChainTarget[] = [];
   const left = others.filter((o) => o.id !== first.id);
   let from = first;
@@ -159,7 +160,7 @@ export function chainTargets(first: ChainTarget, others: ChainTarget[], jumps = 
     let best = -1, bestDist = range;
     left.forEach((o, i) => {
       const dist = Math.hypot(o.x - from.x, o.y - from.y);
-      if (dist <= bestDist) { best = i; bestDist = dist; }
+      if (dist <= bestDist && canJump(from, o)) { best = i; bestDist = dist; }
     });
     if (best < 0) break;
     from = left.splice(best, 1)[0];
