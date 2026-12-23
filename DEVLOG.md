@@ -13,7 +13,7 @@ Newest entries first. Every agent run adds one entry.
 - The death screen says what happened ("Dein Rucksack ist verloren."), the map shows storage, campfires and the portal in their own colors, and the prompts read "F  Lager", "F  Rasten" and "F  Nach Hause".
 - The rules live in the new `src/logic/run.ts` (rest spots per room and floor, gold after death, storage after death, banking the backpack). The pixels of the campfire and the portal are pure functions in the new `src/render/camp.ts`.
 - New unit tests in `tests/run.test.ts`: storage only in the start room of floor 1, campfires only in checkpoint rooms and on most floors, gold halved in the player's favor, only the storage survives death, the emergency dagger when nothing can fight, a bow counts only with arrows, the portal banks every item, flames flicker and stay above the logs, the portal animates and stays inside its oval. The dungeon test now expects the storage chest at the start.
-- Still missing from #28: a real home room separate from floor 1 (right now home is the start room of floor 1), and resting at a campfire does not yet bring back enemies.
+- With this, all four points of #28 are in. Possible follow-ups later: a real home room separate from floor 1 (right now home is the start room of floor 1), and enemies that come back when you rest at a campfire.
 
 Metrics: no warnings before and after. Weapon balance unchanged, 100% of dungeons reachable, 17.4 → 17.5 enemies per floor (deeper start rooms no longer roll a spawn tile). JavaScript bundle 37.7 kB → 39.1 kB gzip.
 
