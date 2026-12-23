@@ -2,6 +2,14 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13i: picked up arrows stack automatically (#58)
+
+- Owner report: arrows dragged from the loot or the storage into the backpack made a new small stack instead of filling up the arrows already there. Dropping them onto an existing stack did nothing at all.
+- New rule `placeStacked` in `src/logic/backpack.ts`: arrows dropped into the backpack first fill the stacks that are already there (up to 10 per quarter cell); only what is left goes to the spot where you let go. Shift click and Enter already did this through `autoPlace`.
+- New unit tests: dropped arrows join the old stack, only the rest makes a new stack, items that do not stack are placed as before.
+
+Metrics: no warnings before and after. JavaScript bundle unchanged at 46 kB gzip.
+
 ## 2026-12-23 – Day 13h: gems: no stacking, combos, fusion and a smith at home (#48)
 
 - Last `wichtig` request of the day. The owner found too many emeralds, and stacking gems was too strong: every gem next to a weapon added its effect again, so two emeralds gave two poison stacks per hit.
