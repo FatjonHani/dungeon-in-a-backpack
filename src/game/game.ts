@@ -1,10 +1,11 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
-import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
+import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
 import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
@@ -266,7 +267,7 @@ export class Game {
     if (this.scene === 'inventory') this.renderInventory();
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
-    this.renderToast();
+    if (this.scene !== 'map') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
   }
 
@@ -1570,6 +1571,7 @@ export class Game {
       if (this.bossIntro > 0) this.text(boss.def.name.toUpperCase(), W / 2, H / 2 - 30, `rgba(255,209,102,${Math.min(1, this.bossIntro)})`, 'center', 16);
     }
     if (this.scene !== 'explore') return;
+    this.renderMinimap();
     const bx = W / 2 - (HOTBAR * 22) / 2;
     for (let i = 0; i < HOTBAR; i++) {
       const x = bx + i * 22, y = H - 24;
@@ -1921,32 +1923,132 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- map / death
+  /** Everything the map can mark, with its position in world pixels. */
+  private mapMarkers(): Array<MarkerSource & { x: number; y: number; color?: string }> {
+    const list: Array<MarkerSource & { x: number; y: number; color?: string }> = [];
+    for (const pr of this.props) list.push({ kind: pr.kind === 'chest' ? (pr.treasure ? 'treasure' : 'chest') : pr.kind, room: pr.room, opened: pr.kind === 'chest' && pr.opened, x: pr.x, y: pr.y - 4 });
+    for (const dr of this.drops) {
+      const room = roomAtTile(this.dungeon, Math.floor(dr.x / T), Math.floor((dr.y - 4) / T));
+      if (room >= 0) list.push({ kind: 'loot', room, x: dr.x, y: dr.y - 4, color: bestGlow(dr.items)?.colors[1] });
+    }
+    for (const e of this.enemies) if (e.alive && e.def.boss) list.push({ kind: 'boss', room: e.room, x: e.x, y: e.y - 6 });
+    return list;
+  }
+
+  /** Draws the tiles of seen rooms: explored rooms bright, the room you stand in brightest, fog dim and dotted. */
+  private drawMapTiles(ox: number, oy: number, tp: number, x0: number, y0: number, x1: number, y1: number, vis: Visibility[]): void {
+    const c = this.ctx;
+    const d = this.dungeon;
+    const here = roomAtTile(d, Math.floor(this.player.x / T), Math.floor((this.player.y - 4) / T));
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let ty = Math.max(0, y0); ty < Math.min(d.height, y1); ty++) for (let tx = Math.max(0, x0); tx < Math.min(d.width, x1); tx++) {
+      const sx = ox + (tx - x0) * tp, sy = oy + (ty - y0) * tp;
+      if (tileAt(d, tx, ty) === TILE_WALL) {
+        // walls show as a rim around seen floor
+        let best: Visibility = 'hidden';
+        for (const [dx, dy] of sides) {
+          if (tileAt(d, tx + dx, ty + dy) === TILE_WALL) continue;
+          const r = roomAtTile(d, tx + dx, ty + dy);
+          const v = r >= 0 ? vis[r] : 'hidden';
+          if (v === 'explored') { best = v; break; }
+          if (v === 'fog') best = v;
+        }
+        if (best === 'hidden') continue;
+        c.fillStyle = best === 'explored' ? '#8a80b8' : '#3a3450';
+        c.fillRect(sx, sy, tp, tp);
+        continue;
+      }
+      const room = roomAtTile(d, tx, ty);
+      const v = room >= 0 ? vis[room] : 'hidden';
+      if (v === 'hidden') continue;
+      if (v === 'fog') { if ((tx + ty) % 2 === 0) { c.fillStyle = '#2a2440'; c.fillRect(sx, sy, tp, tp); } continue; }
+      c.fillStyle = tileAt(d, tx, ty) === TILE_DOOR ? '#c9a060' : d.solid.has(ty * d.width + tx) ? '#6a6190' : room === here ? '#5b4a8a' : '#342c4e';
+      c.fillRect(sx, sy, tp, tp);
+    }
+  }
+
+  private drawMapIcon(kind: MarkerKind, cx: number, cy: number, color?: string): void {
+    const c = this.ctx;
+    const icon = MAP_ICONS[kind];
+    const x = Math.round(cx) - 2, y = Math.round(cy) - 2;
+    c.fillStyle = 'rgba(4,2,12,0.8)'; c.fillRect(x - 1, y - 1, 7, 7);
+    icon.rows.forEach((row, ry) => {
+      for (let rx = 0; rx < 5; rx++) {
+        if (row[rx] === '.') continue;
+        c.fillStyle = row[rx] === '+' ? icon.light : (color ?? icon.color);
+        c.fillRect(x + rx, y + ry, 1, 1);
+      }
+    });
+  }
+
+  private drawMapPlayer(x: number, y: number): void {
+    const c = this.ctx;
+    c.fillStyle = '#000000'; c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5);
+    c.fillStyle = '#ffffff'; c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
+  }
+
   private renderMap(): void {
     const c = this.ctx;
     const d = this.dungeon;
-    c.fillStyle = 'rgba(4,2,12,0.88)'; c.fillRect(0, 0, W, H);
-    this.text(`KARTE  Etage ${this.floor}`, W / 2, 18, '#ffd166', 'center');
-    const cs = Math.min(30, Math.floor((W - 24) / d.gridWidth), Math.floor((H - 44) / d.gridHeight));
-    const ox = Math.round(W / 2 - (d.gridWidth * cs) / 2), oy = 34;
-    const here = roomAtTile(d, Math.floor(this.player.x / T), Math.floor((this.player.y - 4) / T));
-    for (const room of d.rooms) {
-      if (!this.explored.has(room.id)) continue;
-      for (const [cx, cy] of room.cells) { c.fillStyle = room.id === here ? '#5b4a8a' : '#2f2944'; c.fillRect(ox + cx * cs + 1, oy + cy * cs + 1, cs - 2, cs - 2); }
+    c.fillStyle = 'rgba(4,2,12,0.9)'; c.fillRect(0, 0, W, H);
+    this.text(`KARTE  Etage ${this.floor}`, W / 2, 16, '#ffd166', 'center');
+    const tp = mapScale(d, W - 24, H - 48);
+    const ox = Math.round(W / 2 - (d.width * tp) / 2), oy = 24;
+    const vis = roomVisibility(d, this.explored);
+    this.drawMapTiles(ox, oy, tp, 0, 0, d.width, d.height, vis);
+    const pulse = Math.floor(this.time * 3) % 2 === 0;
+    for (const m of visibleMarkers(this.mapMarkers(), vis)) {
+      // the boss in an unexplored room blinks, so you know where to go but not what waits there
+      if (m.kind === 'boss' && !pulse && vis[m.room] !== 'explored') continue;
+      this.drawMapIcon(m.kind, ox + (m.x / T) * tp, oy + (m.y / T) * tp, m.color);
     }
-    for (const door of d.doors) {
-      if (!this.explored.has(door.a) && !this.explored.has(door.b)) continue;
-      const a = d.rooms[door.a].cells[0], b = d.rooms[door.b].cells[0];
-      c.strokeStyle = 'rgba(201,207,221,0.25)';
-      c.beginPath(); c.moveTo(ox + a[0] * cs + cs / 2, oy + a[1] * cs + cs / 2); c.lineTo(ox + b[0] * cs + cs / 2, oy + b[1] * cs + cs / 2); c.stroke();
+    if (pulse) this.drawMapPlayer(ox + (this.player.x / T) * tp, oy + ((this.player.y - 4) / T) * tp);
+    // legend with the same icons
+    const legend: Array<[MarkerKind | 'you', string]> = [['you', 'Du'], ['boss', 'Boss'], ['chest', 'Truhe'], ['treasure', 'Schatz'], ['loot', 'Beute'], ['storage', 'Lager'], ['campfire', 'Feuer'], ['portal', 'Portal'], ['stairs', 'Treppe']];
+    c.font = '5px "Press Start 2P", monospace';
+    let lx = Math.round(W / 2 - legend.reduce((sum, [, label]) => sum + 14 + c.measureText(label).width, 0) / 2);
+    for (const [kind, label] of legend) {
+      if (kind === 'you') this.drawMapPlayer(lx + 2, H - 12); else this.drawMapIcon(kind, lx + 2, H - 12);
+      this.text(label, lx + 7, H - 9, '#a9b0c8', 'left', 5);
+      c.font = '5px "Press Start 2P", monospace';
+      lx += 14 + c.measureText(label).width;
     }
-    for (const pr of this.props) {
-      if (!this.explored.has(pr.room)) continue;
-      c.fillStyle = pr.kind === 'storage' ? '#7ff3ff' : pr.kind === 'campfire' ? '#ff8a3d' : pr.kind === 'portal' ? '#ff7bf0' : pr.kind === 'stairs' ? '#b78aff' : pr.opened ? '#5a4a30' : pr.treasure ? '#c06bff' : '#ffd166';
-      c.fillRect(Math.round(ox + (pr.x / (T * 8)) * cs) - 2, Math.round(oy + (pr.y / (T * 8)) * cs) - 2, 4, 4);
+  }
+
+  /** Small map in the top right corner: the surroundings of the player, two pixels per tile. */
+  private renderMinimap(): void {
+    const c = this.ctx;
+    const w = 31, h = 21, tp = 2;
+    const x = W - w * tp - 6, y = 26;
+    const ptx = Math.floor(this.player.x / T), pty = Math.floor((this.player.y - 4) / T);
+    const x0 = ptx - Math.floor(w / 2), y0 = pty - Math.floor(h / 2);
+    c.fillStyle = 'rgba(8,6,16,0.75)'; c.fillRect(x - 2, y - 2, w * tp + 4, h * tp + 4);
+    c.strokeStyle = 'rgba(138,128,184,0.6)'; c.strokeRect(x - 1.5, y - 1.5, w * tp + 3, h * tp + 3);
+    const vis = roomVisibility(this.dungeon, this.explored);
+    c.save();
+    c.beginPath(); c.rect(x, y, w * tp, h * tp); c.clip();
+    this.drawMapTiles(x, y, tp, x0, y0, x0 + w, y0 + h, vis);
+    for (const m of visibleMarkers(this.mapMarkers(), vis)) {
+      const mx = (m.x / T - x0) * tp, my = (m.y / T - y0) * tp;
+      const size = m.kind === 'boss' ? 3 : 2;
+      c.fillStyle = m.color ?? MAP_ICONS[m.kind].color;
+      c.fillRect(Math.round(x + mx) - 1, Math.round(y + my) - 1, size, size);
     }
-    for (const e of this.enemies) if (e.alive && e.def.boss && this.explored.has(e.room)) { c.fillStyle = '#ff4d3d'; c.fillRect(Math.round(ox + (e.x / (T * 8)) * cs) - 3, Math.round(oy + (e.y / (T * 8)) * cs) - 3, 6, 6); }
-    if (Math.floor(this.time * 3) % 2 === 0) { c.fillStyle = '#ffffff'; c.fillRect(Math.round(ox + (this.player.x / (T * 8)) * cs) - 2, Math.round(oy + (this.player.y / (T * 8)) * cs) - 2, 4, 4); }
-    this.text('weiß Du  türkis Lager  orange Feuer  gelb Truhe  rot Boss  lila Treppe', W / 2, H - 10, '#a9b0c8', 'center', 6);
+    c.restore();
+    // a blinking dot at the edge points to the boss when it is off the minimap
+    const boss = this.enemies.find((e) => e.alive && e.def.boss);
+    if (boss && Math.floor(this.time * 3) % 2 === 0) {
+      const bx = (boss.x / T - x0) * tp, by = ((boss.y - 6) / T - y0) * tp;
+      if (bx < 0 || by < 0 || bx > w * tp || by > h * tp) {
+        const cx = (w * tp) / 2, cy = (h * tp) / 2;
+        const a = Math.atan2(by - cy, bx - cx);
+        const k = Math.min(cx / Math.max(1e-6, Math.abs(Math.cos(a))), cy / Math.max(1e-6, Math.abs(Math.sin(a)))) - 2;
+        c.fillStyle = '#ff4d3d';
+        c.fillRect(Math.round(x + cx + Math.cos(a) * k) - 1, Math.round(y + cy + Math.sin(a) * k) - 1, 3, 3);
+      }
+    }
+    c.fillStyle = '#ffffff';
+    c.fillRect(x + (ptx - x0) * tp, y + (pty - y0) * tp, tp, tp);
   }
 
   private renderDead(): void {
