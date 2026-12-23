@@ -96,6 +96,18 @@ export class Backpack {
     return rest;
   }
 
+  /**
+   * Places an item at (x, y); arrows first fill up the stacks already in the backpack, so picking
+   * up arrows never makes a new small stack while an old one still has room. Returns true when
+   * everything found a place (the item's count holds what is left otherwise).
+   */
+  placeStacked(item: Item, x: number, y: number): boolean {
+    const rest = this.stack(item);
+    if (rest === 0) return true;
+    item.count = rest;
+    return this.place(item, x, y);
+  }
+
   /** Finds the first free spot (trying every rotation) and places the item there. */
   autoPlace(item: Item): boolean {
     const rest = this.stack(item);

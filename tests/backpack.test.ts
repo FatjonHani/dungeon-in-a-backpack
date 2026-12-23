@@ -60,6 +60,30 @@ describe('Backpack grid', () => {
     expect(stacks).toEqual([10, 3]);
   });
 
+  it('stacks dropped arrows onto the stack already in the backpack', () => {
+    const bag = new Backpack();
+    bag.place(createItem('arrows', 'iron', 4), 0, 0);
+    const picked = createItem('arrows', 'iron', 5);
+    expect(bag.placeStacked(picked, 6, 6)).toBe(true);
+    expect(bag.items().filter((i) => i.defId === 'arrows').map((i) => i.count)).toEqual([9]);
+  });
+
+  it('puts only the arrows that do not fit on the old stack into the new spot', () => {
+    const bag = new Backpack();
+    bag.place(createItem('arrows', 'iron', 8), 0, 0);
+    const picked = createItem('arrows', 'iron', 7);
+    expect(bag.placeStacked(picked, 6, 6)).toBe(true);
+    expect(bag.items().filter((i) => i.defId === 'arrows').map((i) => i.count).sort()).toEqual([10, 5]);
+    expect(bag.find(picked.uid)).toMatchObject({ x: 6, y: 6 });
+  });
+
+  it('places items that do not stack normally', () => {
+    const bag = new Backpack();
+    const sword = createItem('sword');
+    expect(bag.placeStacked(sword, 2, 0)).toBe(true);
+    expect(bag.find(sword.uid)).toMatchObject({ x: 2, y: 0 });
+  });
+
   it('auto places items until the backpack is full', () => {
     const bag = new Backpack(2, 2);
     expect(bag.autoPlace(createItem('shield'))).toBe(true);
