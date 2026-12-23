@@ -67,6 +67,8 @@ export type Item = {
   rotation: number;
   /** Stack size for ammo, otherwise 1. */
   count: number;
+  /** Gems the smith set into a weapon for good (at most two). */
+  sockets?: Array<{ defId: string; tier: Tier }>;
 };
 
 let nextUid = 1;
@@ -90,6 +92,7 @@ export function hasTier(def: ItemDef): boolean {
 
 export function itemLabel(item: Item): string {
   const def = defOf(item);
+  if (def.kind === 'gem' && item.tier !== 'iron') return `${item.tier === 'gold' ? 'Perfekter' : 'Geschliffener'} ${def.name}`;
   const tier = hasTier(def) && item.tier !== 'iron' ? `${TIERS[item.tier].name}-` : '';
   const count = item.count > 1 ? ` ×${item.count}` : '';
   return `${tier}${def.name}${count}`;

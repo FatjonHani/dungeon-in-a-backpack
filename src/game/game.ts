@@ -1,10 +1,11 @@
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
-import { createItem, defOf, hasTier, isWeapon, itemLabel, TIERS, type Element, type Item, type Tier } from '../logic/items';
+import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
 import { SoundBoard } from './audio';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
@@ -21,14 +22,14 @@ import { BIOME_NAMES } from '../logic/biome';
 import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type Flame, type FloorStyle } from '../logic/decor';
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
 import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
-import { CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
+import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
 export const H = 216;
 const T = 16;
 
-type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead';
+type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith';
 type EnemyState = 'idle' | 'chase' | 'windup' | 'attack' | 'recover';
 type Enemy = {
   id: number; def: EnemyDef; x: number; y: number; room: number; alive: boolean;
@@ -36,7 +37,7 @@ type Enemy = {
   state: EnemyState; stateT: number; attackCd: number; tx: number; ty: number; wait: number;
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
 };
-type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
+type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
@@ -49,7 +50,7 @@ type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
 
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
-const PROMPTS: Partial<Record<Prop['kind'], string>> = { storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
+const PROMPTS: Partial<Record<Prop['kind'], string>> = { smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
 const HOTBAR = 5;
 
@@ -105,6 +106,8 @@ export class Game {
   audio = new SoundBoard();
   /** Selected entry of the title menu. */
   menuIndex = 0;
+  /** Selected line in the smith window. */
+  smithIndex = 0;
   /** Screen pixels per game pixel; set by main.ts */
   pixelScale = 1;
 
@@ -209,6 +212,7 @@ export class Game {
   private revive(it: Item): Item {
     const item = createItem(it.defId, it.tier, it.count);
     item.rotation = it.rotation;
+    if (it.sockets) item.sockets = it.sockets.map((sk) => ({ ...sk }));
     return item;
   }
 
@@ -257,6 +261,7 @@ export class Game {
       case 'inventory': this.updateInventory(); break;
       case 'map': if (this.input.wasPressed('m', 'escape', 'tab')) this.scene = 'explore'; break;
       case 'dead': if (this.input.wasPressed('enter', ' ')) this.respawn(); break;
+      case 'smith': this.updateSmith(); break;
     }
     this.input.endFrame();
   }
@@ -273,7 +278,8 @@ export class Game {
     if (this.scene === 'inventory') this.renderInventory();
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
-    if (this.scene !== 'map') this.renderToast();
+    if (this.scene === 'smith') this.renderSmith();
+    if (this.scene !== 'map' && this.scene !== 'smith') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
   }
 
@@ -495,7 +501,7 @@ export class Game {
     e.flash = 0.12;
     this.audio.play(hit.crit ? 'crit' : 'hit');
     if (!e.aggro) this.alert(e);
-    e.status = applyElements(e.status, profile.elements);
+    e.status = applyElements(e.status, profile.elements, profile.power);
     const kb = profile.knockback * (e.def.boss ? 0.25 : 1);
     e.vx += Math.cos(angle) * kb;
     e.vy += Math.sin(angle) * kb;
@@ -526,6 +532,7 @@ export class Game {
       if (pr.kind === 'chest' && !pr.opened) this.emitGlitter(pr.x, pr.y - 6, pr.treasure ? TREASURE_GLOW : CHEST_GLOW, dt, pr.treasure ? 10 : 8);
       if (pr.kind === 'storage') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
       if (pr.kind === 'portal') this.emitGlitter(pr.x, pr.y - 14, PORTAL_GLOW, dt, 12);
+      if (pr.kind === 'smith' && Math.random() < dt * 2.5) this.effects.emit(pr.x, pr.y - 10, 5, { colors: ['#fffbe0', '#ffd166', '#ff8a3d'], speed: 40, gravity: 120, max: 0.5 });
       if (pr.kind === 'campfire' && Math.random() < dt * 9) this.effects.emit(pr.x + (Math.random() - 0.5) * 6, pr.y - 8, 1, { colors: ['#fff3b0', '#ffa030', '#ff5a1f'], speed: 8, gravity: -40, max: 1.1 });
     }
     if (Math.random() < dt * 5) {
@@ -824,6 +831,9 @@ export class Game {
       this.save();
       if (prop.kind === 'storage') { this.say('Gespeichert. Leben voll.'); this.openInventory('stash'); }
       else this.say('Am Lagerfeuer gerastet. Gespeichert.');
+    } else if (prop.kind === 'smith') {
+      this.smithIndex = 0;
+      this.scene = 'smith';
     } else if (prop.kind === 'portal') {
       this.stash = bankBackpack(this.stash, this.backpack.placements.map((pl) => pl.item));
       this.startRun();
@@ -970,6 +980,7 @@ export class Game {
     }
     for (const pr of this.props) {
       if (pr.kind === 'storage') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
+      if (pr.kind === 'smith') lights.push({ x: pr.x - cam.x, y: pr.y - 10 - cam.y, radius: 36, color: '#ff9a4a', strength: 0.9, flicker: 0.2 });
       if (pr.kind === 'campfire') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 78, color: '#ffa04a', strength: 1.3, flicker: 0.35, bloom: 0.8 });
       if (pr.kind === 'portal') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 64, color: '#b06bff', strength: 1.2 + 0.2 * Math.sin(this.time * 3), flicker: 0.1, bloom: 1 });
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
@@ -1503,6 +1514,7 @@ export class Game {
     } else if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
     if (pr.kind === 'storage') drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
     if (pr.kind === 'campfire') { this.pixels(CAMPFIRE_BASE, x, y); this.pixels(campfireFlame(this.time), x, y); }
+    if (pr.kind === 'smith') this.pixels(anvilPixels(0.5 + 0.5 * Math.sin(this.time * 3)), x, y);
     if (pr.kind === 'portal') {
       const c = this.ctx;
       c.globalAlpha = 0.55 + 0.1 * Math.sin(this.time * 4);
@@ -1886,8 +1898,11 @@ export class Game {
     const scale = Math.min(2, Math.max(1, Math.floor(Math.min(w / sw, h / sh))));
     const fits = sw * scale <= w + 1 && sh * scale <= h + 1;
     const finalScale = fits ? scale : Math.max(0.5, Math.min(w / sw, h / sh));
-    const tint = item.tier === 'iron' ? 0 : item.tier === 'silver' ? 0.35 : item.tier === 'gold' ? 0.45 : 0.5;
+    const gem = defOf(item).kind === 'gem';
+    const tint = gem || item.tier === 'iron' ? 0 : item.tier === 'silver' ? 0.35 : item.tier === 'gold' ? 0.45 : 0.5;
     this.drawGear(item, name, x + w / 2, y + h / 2 + (size.h * finalScale) / 2, tint, finalScale, rotation);
+    // better gems show their grade as small white pips
+    if (gem) for (let i = 1; i < gemLevel(item); i++) { this.ctx.fillStyle = '#ffffff'; this.ctx.fillRect(Math.round(x) + 1 + (i - 1) * 2, Math.round(y + h) - 2, 1, 1); }
   }
 
   private drawItemInBag(item: Item, x: number, y: number, fine: number, alpha: number): void {
@@ -1934,6 +1949,9 @@ export class Game {
     if (def.defense) lines.push([`Rüstung +${Math.round(def.defense * TIERS[item.tier].multiplier)}`, '#a0c8ff']);
     if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
+    for (const sk of item.sockets ?? []) lines.push([`Eingesetzt: ${gemName(sk)}`, elementColor(ITEMS[sk.defId].element!)]);
+    if (profile.combo) lines.push([`Kombo: ${profile.combo}`, '#ffd166']);
+    if (def.kind === 'gem') lines.push([`Stärke ${gemLevel(item)} von 3  3 gleiche = 1 besserer (Schmied)`, '#e0a6ff']);
     lines.push([def.description, '#a9b0c8']);
     c.font = '6px "Press Start 2P", monospace';
     const w = Math.max(...lines.map(([t]) => c.measureText(t).width)) + 10;
@@ -2026,7 +2044,7 @@ export class Game {
     }
     if (pulse) this.drawMapPlayer(ox + (this.player.x / T) * tp, oy + ((this.player.y - 4) / T) * tp);
     // legend with the same icons
-    const legend: Array<[MarkerKind | 'you', string]> = [['you', 'Du'], ['boss', 'Boss'], ['chest', 'Truhe'], ['treasure', 'Schatz'], ['loot', 'Beute'], ['storage', 'Lager'], ['campfire', 'Feuer'], ['portal', 'Portal'], ['stairs', 'Treppe']];
+    const legend: Array<[MarkerKind | 'you', string]> = [['you', 'Du'], ['boss', 'Boss'], ['chest', 'Truhe'], ['treasure', 'Schatz'], ['loot', 'Beute'], ['storage', 'Lager'], ['smith', 'Schmied'], ['campfire', 'Feuer'], ['portal', 'Portal'], ['stairs', 'Treppe']];
     c.font = '5px "Press Start 2P", monospace';
     let lx = Math.round(W / 2 - legend.reduce((sum, [, label]) => sum + 14 + c.measureText(label).width, 0) / 2);
     for (const [kind, label] of legend) {
@@ -2071,6 +2089,73 @@ export class Game {
     }
     c.fillStyle = '#ffffff';
     c.fillRect(x + (ptx - x0) * tp, y + (pty - y0) * tp, tp, tp);
+  }
+
+  /** The smith's offers right now: fuse gems, set the gems that touch the held weapon, leave. */
+  private smithOffers(): { fusion: ReturnType<typeof fuseGems>; weapon: Item | undefined; plan: ReturnType<typeof socketPlan> } {
+    const weapon = this.activeItem();
+    const bagItems = this.backpack.placements.map((pl) => pl.item);
+    return {
+      fusion: fuseGems([...bagItems, ...this.stash], this.player.gold),
+      weapon,
+      plan: weapon ? socketPlan(weapon, this.backpack.gemsFor(weapon.uid), this.player.gold) : { gems: [], cost: 0 },
+    };
+  }
+
+  private updateSmith(): void {
+    if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
+    if (this.input.wasPressed('arrowup', 'w')) { this.smithIndex = moveSelection(this.smithIndex, -1, 3); this.audio.play('menu'); }
+    if (this.input.wasPressed('arrowdown', 's')) { this.smithIndex = moveSelection(this.smithIndex, 1, 3); this.audio.play('menu'); }
+    if (!this.input.wasPressed('enter', ' ')) return;
+    const { fusion, weapon, plan } = this.smithOffers();
+    const p = this.player;
+    if (this.smithIndex === 0) {
+      if (!fusion.made.length) { this.say('Keine 3 gleichen Steine (oder zu wenig Gold)'); return; }
+      for (const gem of fusion.used) this.backpack.remove(gem.uid);
+      this.stash = this.stash.filter((it) => !fusion.used.includes(it));
+      for (const gem of fusion.made) if (!this.backpack.autoPlace(gem)) this.stash.push(gem);
+      p.gold -= fusion.cost;
+      this.say(`${fusion.made.length} Stein${fusion.made.length > 1 ? 'e' : ''} verschmolzen (-${fusion.cost} Gold)`);
+    } else if (this.smithIndex === 1) {
+      if (!weapon || !plan.gems.length) { this.say('Steine an die Waffe in der Hand legen'); return; }
+      weapon.sockets = [...(weapon.sockets ?? []), ...plan.gems.map((g) => ({ defId: g.defId, tier: g.tier }))];
+      for (const gem of plan.gems) this.backpack.remove(gem.uid);
+      p.gold -= plan.cost;
+      this.say(`${plan.gems.length} Stein${plan.gems.length > 1 ? 'e' : ''} eingesetzt (-${plan.cost} Gold)`);
+    } else { this.scene = 'explore'; return; }
+    this.audio.play('upgrade');
+    this.effects.glowBurst(p.x, p.y - 12, ['#fffbe0', '#ffd166', '#ff8a3d'], 18);
+    this.effects.emit(p.x, p.y - 14, 24, { colors: ['#fffbe0', '#ffd166', '#ff8a3d'], speed: 50, gravity: 100 });
+    this.validateHands();
+    this.save();
+  }
+
+  private renderSmith(): void {
+    const c = this.ctx;
+    const { fusion, weapon, plan } = this.smithOffers();
+    const x = 56, y = 34, w = W - 112, h = H - 68;
+    c.fillStyle = 'rgba(8,6,16,0.92)'; c.fillRect(x, y, w, h);
+    c.strokeStyle = '#ff9a4a'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    c.strokeStyle = 'rgba(255,154,74,0.35)'; c.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    this.pixels(anvilPixels(0.5 + 0.5 * Math.sin(this.time * 3)), x + 22, y + 26);
+    this.text('SCHMIED', W / 2, y + 16, '#ffd166', 'center', 8);
+    this.text(`${this.player.gold} Gold`, x + w - 8, y + 16, '#ffd166', 'right', 6);
+    const weaponName = weapon ? itemLabel(weapon) : 'keine Waffe in der Hand';
+    const sockets = weapon?.sockets?.length ?? 0;
+    const entries: Array<[string, string]> = [
+      ['Steine verschmelzen', fusion.made.length ? `${fusion.made.map(gemName).join(', ')}  (${fusion.cost} G)` : '3 gleiche Steine (Rucksack, Lager) + Gold'],
+      [`Einsetzen: ${weaponName}`, plan.gems.length ? `${plan.gems.map(gemName).join(', ')}  (${plan.cost} G)` : `Steine an die Waffe legen  Fassung ${sockets}/${MAX_SOCKETS}`],
+      ['Gehen', ''],
+    ];
+    entries.forEach(([label, info], i) => {
+      const ly = y + 44 + i * 30;
+      const on = i === this.smithIndex;
+      if (on) { c.fillStyle = 'rgba(255,154,74,0.12)'; c.fillRect(x + 6, ly - 10, w - 12, 26); this.text('>', x + 12, ly, '#ffd166', 'left', 8); }
+      this.text(label, x + 26, ly, on ? '#ffffff' : '#a9b0c8', 'left', 7);
+      if (info) this.text(info, x + 26, ly + 11, on ? '#ffb070' : '#6a7190', 'left', 5);
+    });
+    if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 20, '#ffd166', 'center', 6);
+    this.text('Pfeile wählen  Enter ausführen  Esc zurück', W / 2, y + h - 8, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   private renderDead(): void {

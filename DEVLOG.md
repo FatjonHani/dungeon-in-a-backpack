@@ -2,6 +2,22 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13h: gems: no stacking, combos, fusion and a smith at home (#48)
+
+- Last `wichtig` request of the day. The owner found too many emeralds, and stacking gems was too strong: every gem next to a weapon added its effect again, so two emeralds gave two poison stacks per hit.
+- No stacking: the same element counts once per weapon. Instead gems now have three grades: rough, cut and perfect (shown as small white pips on the icon and in the name, for example "Perfekter Rubin"). A better gem is stronger: a perfect emerald adds three poison stacks per hit, a perfect ruby burns for 5 seconds instead of 3, a perfect sapphire slows for 4 seconds instead of 2, a perfect topaz adds 36% crit chance instead of 12%.
+- Combos: two different gems on one weapon no longer simply add up, they make a named combo with extra damage: ruby + emerald = Giftbrand (+25%), ruby + sapphire = Dampfschlag (+35%), and four more. The weapon tooltip shows the combo.
+- The smith: an anvil with a glowing blade and flying sparks stands at home next to the storage chest (marked on the map). F opens the smith window, controlled with the arrow keys and Enter:
+  - Fuse: every three equal gems in the backpack or the storage become one gem of the next grade (15 gold for rough, 40 gold for cut). Nine rough rubies become one perfect ruby.
+  - Set: the gems that touch the weapon in your hand are set into it for good (20 gold per grade, at most two gems and never the same element twice). Socketed gems work everywhere and free the backpack spots; the tooltip lists them. Only at home, so coming back through the portal pays off.
+- Fewer emeralds: they drop half as often as the other gems.
+- Gems inside a gap of a weapon's shape still count, as before: placing them is part of the backpack puzzle.
+- The rules live in the new `src/logic/gems.ts` (grades, element power, combos, fusion, socket plan). `handProfile` and `applyElements` in `src/logic/weapons.ts` use the power per element; `Backpack.gemsFor` lists the gems that touch a weapon. Sockets are saved with the item.
+- New unit tests in `tests/gems.test.ts`: two emeralds equal one, better gems are stronger, combos and the best of three, fusing three and nine gems, gold limits, no fusing of different or perfect gems, socket rules and that socketed gems keep working without a gem in the backpack, fewer emeralds in the loot.
+- `AGENTS.md` lists all files added today.
+
+Metrics: no warnings before and after, weapon balance unchanged (gems are not part of it). JavaScript bundle 43.8 kB → 46 kB gzip.
+
 ## 2026-12-23 – Day 13g: sound effects and music (#47)
 
 - `wichtig` request from the owner: the game was completely silent.
