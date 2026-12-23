@@ -32,11 +32,11 @@ describe('dungeon generation', () => {
     }
   });
 
-  it('always has exactly one boss and the storage chest at the start', () => {
+  it('always has exactly one boss and nothing to rest at in the start room', () => {
     for (let seed = 1; seed <= 50; seed++) {
       const d = generateDungeon(seed, 1);
       expect(d.spawns.filter((s) => s.kind === 'enemy' && s.enemy === 'orc')).toHaveLength(1);
-      expect(d.spawns.some((s) => s.kind === 'storage' && d.rooms[s.room].role === 'start')).toBe(true);
+      expect(d.spawns.some((s) => (s.kind === 'storage' || s.kind === 'campfire') && d.rooms[s.room].role === 'start')).toBe(false);
     }
   });
 

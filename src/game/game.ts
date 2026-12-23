@@ -5,6 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIERS, type Ele
 import { rollLoot, type LootSource } from '../logic/loot';
 import { flowField, nextStep, packOf } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
 import { SoundBoard } from './audio';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
@@ -29,7 +30,7 @@ export const W = 384;
 export const H = 216;
 const T = 16;
 
-type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith';
+type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'gate';
 type EnemyState = 'idle' | 'chase' | 'windup' | 'attack' | 'recover';
 type Enemy = {
   id: number; def: EnemyDef; x: number; y: number; room: number; alive: boolean;
@@ -37,7 +38,7 @@ type Enemy = {
   state: EnemyState; stateT: number; attackCd: number; tx: number; ty: number; wait: number;
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
 };
-type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
+type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
@@ -50,7 +51,7 @@ type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
 
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
-const PROMPTS: Partial<Record<Prop['kind'], string>> = { smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
+const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
 const HOTBAR = 5;
 
@@ -70,6 +71,10 @@ export class Game {
   recoil = 0;
   swings: Swing[] = [];
   checkpoint = { x: 0, y: 0 };
+  /** Deepest floor whose boss was beaten; the gate in the camp opens every floor down to one below it. */
+  deepest = 0;
+  /** Selected floor in the gate menu. */
+  gateIndex = 0;
   /** Steps from every tile to the player, rebuilt when the player enters another tile. */
   private flow: Int16Array | null = null;
   private flowAt = -1;
@@ -118,7 +123,8 @@ export class Game {
   // ---------------------------------------------------------------- setup
   newGame(): void {
     this.seed = Math.floor(Math.random() * 1e9);
-    this.floor = 1;
+    this.floor = HUB_FLOOR;
+    this.deepest = 0;
     this.backpack = new Backpack();
     this.stash = [];
     this.player.gold = 0;
@@ -137,11 +143,11 @@ export class Game {
     this.hotbar = [potionA.uid, dagger.uid, bow.uid, potionB.uid, null];
     this.active = 1;
     this.enterFloor();
-    this.say('1-5 wechseln  Klick benutzen');
+    this.say('Willkommen im Lager! Das Tor führt hinab.');
   }
 
   enterFloor(): void {
-    this.dungeon = generateDungeon(this.seed, this.floor);
+    this.dungeon = this.floor === HUB_FLOOR ? generateHub(this.seed) : generateDungeon(this.seed, this.floor);
     this.crystalArt.clear();
     this.wallCrystals = new Set(this.dungeon.crystals.filter((cr) => cr.mount === 'wall').map((cr) => `${cr.x},${cr.y}`));
     this.flame = flameForFloor(this.floor);
@@ -163,7 +169,7 @@ export class Game {
       if (s.kind === 'enemy') {
         const stats = scaleEnemy(ENEMIES[s.enemy], this.floor);
         this.enemies.push({ id: id++, def: stats.def, x, y, room: s.room, alive: true, hp: stats.hp, maxHp: stats.hp, damage: stats.damage, armor: stats.armor, cooldown: stats.cooldown, state: 'idle', stateT: 0, attackCd: 1, tx: x, ty: y, wait: Math.random() * 2, vx: 0, vy: 0, flip: false, moving: false, flash: 0, status: { burn: 0, poison: 0, slow: 0 }, dotT: 0, aggro: false });
-      } else this.props.push({ kind: s.kind, x, y, room: s.room, opened: false, treasure: s.kind === 'chest' && s.treasure });
+      } else this.props.push({ kind: s.kind, x, y, room: s.room, opened: false, treasure: s.kind === 'chest' && s.treasure, npc: s.kind === 'npc' ? s.npc : undefined, line: 0 });
     }
     this.player.x = this.dungeon.start.x * T + T / 2;
     this.player.y = this.dungeon.start.y * T + T - 2;
@@ -178,7 +184,7 @@ export class Game {
       seed: this.seed, floor: this.floor, gold: this.player.gold, maxHp: this.player.maxHp,
       bag: { w: this.backpack.width, h: this.backpack.height, items: this.backpack.placements.map((p) => ({ ...p.item, x: p.x, y: p.y })) },
       hotbar: this.hotbar.map(index), active: this.active,
-      stash: this.stash, checkpoint: this.checkpoint,
+      stash: this.stash, checkpoint: this.checkpoint, deepest: this.deepest,
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); this.hasSave = true; } catch { /* storage may be unavailable */ }
   }
@@ -190,6 +196,7 @@ export class Game {
       const data = JSON.parse(raw);
       this.seed = data.seed;
       this.floor = data.floor;
+      this.deepest = data.deepest ?? Math.max(0, data.floor - 1);
       this.enterFloor();
       this.player.gold = data.gold;
       this.player.maxHp = data.maxHp;
@@ -252,7 +259,7 @@ export class Game {
     this.toast.life -= dt;
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
-    this.audio.music(this.scene === 'title' || !this.dungeon ? 'title' : this.dungeon.biome);
+    this.audio.music(this.scene === 'title' || !this.dungeon || this.floor === HUB_FLOOR ? 'title' : this.dungeon.biome);
     this.audio.update();
     if (this.input.wasPressed('n') && this.scene !== 'title') { const v = this.audio.toggleVolume(); this.say(v === 0 ? 'Ton aus' : v < 1 ? 'Ton leise' : 'Ton an'); }
     switch (this.scene) {
@@ -262,6 +269,7 @@ export class Game {
       case 'map': if (this.input.wasPressed('m', 'escape', 'tab')) this.scene = 'explore'; break;
       case 'dead': if (this.input.wasPressed('enter', ' ')) this.respawn(); break;
       case 'smith': this.updateSmith(); break;
+      case 'gate': this.updateGate(); break;
     }
     this.input.endFrame();
   }
@@ -279,7 +287,8 @@ export class Game {
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
     if (this.scene === 'smith') this.renderSmith();
-    if (this.scene !== 'map' && this.scene !== 'smith') this.renderToast();
+    if (this.scene === 'gate') this.renderGate();
+    if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
   }
 
@@ -588,6 +597,7 @@ export class Game {
     }
     if (e.def.boss) {
       this.bossDefeated = true;
+      this.deepest = Math.max(this.deepest, this.floor);
       this.say('Boss besiegt! Portal nach Hause oder Treppe hinab?');
       this.openPortal(e);
       if (loot.backpackUpgrade) this.spawnUpgrade(e.x, e.y, 2);
@@ -831,6 +841,12 @@ export class Game {
       this.save();
       if (prop.kind === 'storage') { this.say('Gespeichert. Leben voll.'); this.openInventory('stash'); }
       else this.say('Am Lagerfeuer gerastet. Gespeichert.');
+    } else if (prop.kind === 'gate') {
+      this.gateIndex = unlockedFloors(this.deepest).length - 1;
+      this.scene = 'gate';
+    } else if (prop.kind === 'npc' && prop.npc) {
+      if (prop.npc === 'smith') { this.smithIndex = 0; this.scene = 'smith'; return; }
+      prop.line = ((prop.line ?? 0) + 1) % NPCS[prop.npc].lines.length;
     } else if (prop.kind === 'smith') {
       this.smithIndex = 0;
       this.scene = 'smith';
@@ -874,11 +890,12 @@ export class Game {
   }
 
   /** A new run from home: floor 1 with a fresh layout, the backpack keeps its size but starts empty. */
+  /** Back in the camp in front of the cave; the gate there leads to any unlocked floor. */
   private startRun(): void {
     this.backpack = new Backpack(this.backpack.width, this.backpack.height);
     this.hotbar = Array(HOTBAR).fill(null);
     this.seed = Math.floor(Math.random() * 1e9);
-    this.floor = 1;
+    this.floor = HUB_FLOOR;
     this.enterFloor();
     this.save();
   }
@@ -980,6 +997,7 @@ export class Game {
     }
     for (const pr of this.props) {
       if (pr.kind === 'storage') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
+      if (pr.kind === 'gate') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 70, color: '#9a5cff', strength: 1.1 + 0.2 * Math.sin(this.time * 2), flicker: 0.05, bloom: 0.8 });
       if (pr.kind === 'smith') lights.push({ x: pr.x - cam.x, y: pr.y - 10 - cam.y, radius: 36, color: '#ff9a4a', strength: 0.9, flicker: 0.2 });
       if (pr.kind === 'campfire') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 78, color: '#ffa04a', strength: 1.3, flicker: 0.35, bloom: 0.8 });
       if (pr.kind === 'portal') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 64, color: '#b06bff', strength: 1.2 + 0.2 * Math.sin(this.time * 3), flicker: 0.1, bloom: 1 });
@@ -1506,6 +1524,8 @@ export class Game {
   }
 
   private drawProp(pr: Prop, x: number, y: number): void {
+    if (pr.kind === 'gate') { this.drawGate(x, y); return; }
+    if (pr.kind === 'npc' && pr.npc) { this.drawNpc(pr, x, y); return; }
     if (pr.kind !== 'stairs' && pr.kind !== 'portal') this.shadow(x, y, 16);
     if (pr.kind === 'chest' && pr.treasure && !pr.opened) {
       // treasure chests shimmer purple and gold, the tint breathes so they catch the eye
@@ -1593,8 +1613,8 @@ export class Game {
     c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(8, 8, Math.round(104 * Math.max(0, p.hp) / p.maxHp), 2);
     this.text(`${Math.max(0, Math.ceil(p.hp))}/${p.maxHp}`, 10, 23, '#ffffff', 'left', 6);
     this.text(`${p.gold}G`, 112, 23, '#ffd166', 'right', 6);
-    this.text(`Etage ${this.floor}`, W - 6, 12, '#c9cfdd', 'right', 6);
-    this.text(BIOME_NAMES[this.dungeon.biome], W - 6, 21, this.dungeon.biome === 'ice' ? '#a9dcff' : this.dungeon.biome === 'lava' ? '#ff9a5a' : '#8a8fa8', 'right', 5);
+    this.text(this.floor === HUB_FLOOR ? 'Lager' : `Etage ${this.floor}`, W - 6, 12, '#c9cfdd', 'right', 6);
+    this.text(this.floor === HUB_FLOOR ? 'vor der Höhle' : BIOME_NAMES[this.dungeon.biome], W - 6, 21, this.dungeon.biome === 'ice' ? '#a9dcff' : this.dungeon.biome === 'lava' ? '#ff9a5a' : '#8a8fa8', 'right', 5);
     const boss = this.enemies.find((e) => e.alive && e.def.boss && e.aggro);
     if (boss) {
       const w = 180, x = W / 2 - w / 2;
@@ -1966,7 +1986,7 @@ export class Game {
   /** Everything the map can mark, with its position in world pixels. */
   private mapMarkers(): Array<MarkerSource & { x: number; y: number; color?: string }> {
     const list: Array<MarkerSource & { x: number; y: number; color?: string }> = [];
-    for (const pr of this.props) list.push({ kind: pr.kind === 'chest' ? (pr.treasure ? 'treasure' : 'chest') : pr.kind, room: pr.room, opened: pr.kind === 'chest' && pr.opened, x: pr.x, y: pr.y - 4 });
+    for (const pr of this.props) if (pr.kind !== 'npc') list.push({ kind: pr.kind === 'chest' ? (pr.treasure ? 'treasure' : 'chest') : pr.kind === 'gate' ? 'stairs' : pr.kind, room: pr.room, opened: pr.kind === 'chest' && pr.opened, x: pr.x, y: pr.y - 4 });
     for (const dr of this.drops) {
       const room = roomAtTile(this.dungeon, Math.floor(dr.x / T), Math.floor((dr.y - 4) / T));
       if (room >= 0) list.push({ kind: 'loot', room, x: dr.x, y: dr.y - 4, color: bestGlow(dr.items)?.colors[1] });
@@ -2031,7 +2051,7 @@ export class Game {
     const c = this.ctx;
     const d = this.dungeon;
     c.fillStyle = 'rgba(4,2,12,0.9)'; c.fillRect(0, 0, W, H);
-    this.text(`KARTE  Etage ${this.floor}`, W / 2, 16, '#ffd166', 'center');
+    this.text(this.floor === HUB_FLOOR ? 'KARTE  Lager' : `KARTE  Etage ${this.floor}`, W / 2, 16, '#ffd166', 'center');
     const tp = mapScale(d, W - 24, H - 48);
     const ox = Math.round(W / 2 - (d.width * tp) / 2), oy = 24;
     const vis = roomVisibility(d, this.explored);
@@ -2089,6 +2109,79 @@ export class Game {
     }
     c.fillStyle = '#ffffff';
     c.fillRect(x + (ptx - x0) * tp, y + (pty - y0) * tp, tp, tp);
+  }
+
+  /** A person in the camp: animated sprite, name tag and what they say when you come close. */
+  private drawNpc(pr: Prop, x: number, y: number): void {
+    const npc = NPCS[pr.npc!];
+    this.shadow(x, y, 14);
+    drawSprite(this.ctx, art(npc.sprite), x, y, this.time * 5, this.player.x < pr.x);
+    const near = Math.hypot(this.player.x - pr.x, this.player.y - pr.y) < 44;
+    if (!near || this.scene !== 'explore') return;
+    const c = this.ctx;
+    const line = npc.lines[pr.line ?? 0];
+    c.font = '5px "Press Start 2P", monospace';
+    const w = Math.max(c.measureText(line).width, c.measureText(npc.name).width) + 10;
+    const bx = Math.round(Math.max(4, Math.min(W - w - 4, x - w / 2))), by = Math.round(y - 52);
+    c.fillStyle = 'rgba(8,6,16,0.9)'; c.fillRect(bx, by, w, 20);
+    c.strokeStyle = '#a9b0c8'; c.strokeRect(bx + 0.5, by + 0.5, w - 1, 19);
+    c.fillStyle = 'rgba(8,6,16,0.9)'; c.fillRect(Math.round(x) - 2, by + 20, 4, 3);
+    this.text(npc.name, bx + 5, by + 8, '#ffd166', 'left', 5);
+    this.text(line, bx + 5, by + 16, '#ffffff', 'left', 5);
+  }
+
+  /** The gate into the dungeon: a dark cave mouth in the wall with violet light breathing out of it. */
+  private drawGate(x: number, y: number): void {
+    const c = this.ctx;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 2);
+    const top = Math.round(y - 30), left = Math.round(x - 20);
+    c.fillStyle = '#05030c'; c.fillRect(left + 4, top + 4, 32, 26);
+    c.fillStyle = `rgba(122,60,255,${0.25 + 0.2 * pulse})`; c.fillRect(left + 6, top + 14, 28, 16);
+    c.fillStyle = `rgba(210,123,255,${0.2 + 0.2 * pulse})`; c.fillRect(left + 10, top + 22, 20, 8);
+    drawSprite(c, art('doors_frame_left'), left + 4, top + 34, 0);
+    drawSprite(c, art('doors_frame_right'), left + 36, top + 34, 0);
+    drawSprite(c, art('doors_frame_top'), x, top + 6, 0);
+    if (Math.random() < 0.3) this.effects.emit(x + (Math.random() - 0.5) * 24, y - 6, 1, { colors: ['#d27bff', '#8a3cff', '#7ff3ff'], speed: 10, gravity: -20, max: 1.2 });
+  }
+
+  private updateGate(): void {
+    const floors = unlockedFloors(this.deepest);
+    if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
+    if (this.input.wasPressed('arrowup', 'w')) { this.gateIndex = moveSelection(this.gateIndex, -1, floors.length); this.audio.play('menu'); }
+    if (this.input.wasPressed('arrowdown', 's')) { this.gateIndex = moveSelection(this.gateIndex, 1, floors.length); this.audio.play('menu'); }
+    if (!this.input.wasPressed('enter', ' ')) return;
+    this.floor = floors[Math.min(this.gateIndex, floors.length - 1)];
+    this.seed = Math.floor(Math.random() * 1e9);
+    this.enterFloor();
+    this.save();
+    this.audio.play('stairs');
+    this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`);
+  }
+
+  private renderGate(): void {
+    const c = this.ctx;
+    const floors = unlockedFloors(this.deepest);
+    const x = 96, y = 30, w = W - 192, h = H - 60;
+    c.fillStyle = 'rgba(8,6,16,0.94)'; c.fillRect(x, y, w, h);
+    c.strokeStyle = '#b06bff'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    c.strokeStyle = 'rgba(176,107,255,0.35)'; c.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    this.text('DAS TOR', W / 2, y + 16, '#d27bff', 'center', 8);
+    this.text(`Tiefster Boss: ${this.deepest ? `Etage ${this.deepest}` : 'noch keiner'}`, W / 2, y + 28, '#a9b0c8', 'center', 5);
+    const rows = 7;
+    const first = Math.max(0, Math.min(this.gateIndex - 3, floors.length - rows));
+    floors.slice(first, first + rows).forEach((floor, k) => {
+      const i = first + k;
+      const on = i === this.gateIndex;
+      const ly = y + 46 + k * 14;
+      const { biome } = gateEntry(floor);
+      const color = biome === 'ice' ? '#a9dcff' : biome === 'lava' ? '#ff9a5a' : '#c9cfdd';
+      if (on) { c.fillStyle = 'rgba(176,107,255,0.15)'; c.fillRect(x + 6, ly - 9, w - 12, 13); this.text('>', x + 12, ly, '#ffd166', 'left', 7); }
+      this.text(`Etage ${floor}`, x + 26, ly, on ? '#ffffff' : '#8a8fa8', 'left', 7);
+      this.text(BIOME_NAMES[biome], x + w - 12, ly, on ? color : '#6a7190', 'right', 6);
+    });
+    if (first > 0) this.text('▲', W / 2, y + 38, '#6a7190', 'center', 5);
+    if (first + rows < floors.length) this.text('▼', W / 2, y + h - 18, '#6a7190', 'center', 5);
+    this.text('Pfeile wählen  Enter hinab  Esc zurück', W / 2, y + h - 8, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   /** The smith's offers right now: fuse gems, set the gems that touch the held weapon, leave. */
