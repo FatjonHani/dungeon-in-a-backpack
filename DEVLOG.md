@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13k: a clearer smith window
+
+- Owner feedback: the smith window was hard to read, long lines of text overflowed the panel.
+- New layout: on the left the weapon in your hand as a big icon with its name, damage, the two sockets (empty frames or the set gems) and its combo. On the right one card per offer with pictures instead of sentences: three gems, an arrow and the better gem for fusing, the gems that touch the weapon and an arrow for setting them. The price stands in the corner of each card, in red when your gold is not enough, and the selected card glows orange.
+- Messages say what is missing: "Zu wenig Gold", "Keine 3 gleichen Steine", "Beide Fassungen sind voll".
+- Only drawing code changed (`src/game/game.ts`); the rules in `src/logic/gems.ts` and their tests stay the same.
+
+Metrics: no warnings before and after. JavaScript bundle 47.9 kB → 48.6 kB gzip.
+
 ## 2026-12-23 – Day 13j: a camp in front of the cave and a gate to pick the floor
 
 - Owner request: after the portal (or death) you should not land on floor 1 again. Instead there should be a camp in front of the dungeon with people and the smith, and you pick where to go on.
