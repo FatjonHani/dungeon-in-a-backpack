@@ -2,6 +2,22 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13d: smarter and harder enemies (part of #15)
+
+- Third `wichtig` request from the owner: the game is still too easy. Enemies must find the way to the player, come in larger numbers, hit harder and maybe have less life.
+- Path finding: a flow field from the player's tile (breadth first search over walkable tiles, rebuilt only when the player enters another tile). An enemy that has no free straight way to the player (checked for its whole 8 pixel wide body) walks to the neighbor tile one step closer, so it goes around walls, columns and crates and through doors instead of getting stuck at the wall.
+- Enemies that are blocked on one axis slide along the corner at full speed instead of stepping sideways and back.
+- Packs: an enemy that spots the player (same room, or close with a clear view through a door) wakes every enemy in its room and close by. A red "!" pops up over each one. Awake enemies push each other apart, so a pack spreads around the knight instead of stacking up on one spot.
+- Harder fights: enemies hit about 40% harder (slime 3 → 5, skeleton 6 → 9, zombie 7 → 11, pumpkin 5 → 7, boss 12 → 16) but have about 15% less life (the boss keeps its life). Fights are shorter and more dangerous; the red warning before every attack stays exactly as long as before, so it stays fair.
+- Deeper floors: life and damage grow 30% per floor, enemies get 5% faster per floor (at most 40%) and attack up to 30% more often.
+- More enemies: 2 to 3 per room on floor 1 (before 1 to 2), one more every second floor, at most the room size plus two.
+- The rules live in the new `src/logic/ai.ts` (flow field, next step, packs) and `src/logic/combat.ts` (`scaleEnemy`, `enemiesPerRoom`).
+- New unit tests in `tests/ai.test.ts`: walls are never on a path, every enemy spawn on 40 floors follows the field step by step back to the player (also from behind walls), the search depth limit, packs, at least 5 damage per enemy, speed and attack rate grow deeper down but stay possible to dodge, more enemies per room deeper down.
+- Checked in headless Chrome: enemies placed behind a wall find the way to the knight and attack.
+- Still missing from #15: enemies that keep their distance, circle around the player and dodge.
+
+Metrics: no warnings before and after. Enemies per floor 17.5 → 27.9. Time to kill a slime with the sword 1.9 s → 1.4 s, the boss unchanged (16 s). JavaScript bundle 39.3 kB → 40.1 kB gzip.
+
 ## 2026-12-23 – Day 13c: Shift click packs items (#46)
 
 - Second `wichtig` issue from the owner: moving loot into the backpack by dragging every single item was slow.
