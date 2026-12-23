@@ -2,6 +2,21 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13: home storage, campfires, death costs the backpack, portal home (part 1 of #28)
+
+- #16 part 1 is done, so the next core issue is #28. The owner's main complaint: you get strong too fast, because there was a blue storage chest in the start room and in the middle of every floor, so gear could be swapped all the time and dying only cost half the gold.
+- The storage chest (Lager) now stands only at home: the start room of floor 1. Deeper floors start empty.
+- The middle checkpoint of every floor is now a campfire: animated pixel art with a ring of stones, two crossed logs, nine flickering flame columns from white hot to red, rising sparks and a big warm light. Resting heals and saves, but there is no storage.
+- Death costs the whole backpack, as the owner decided in #28: the gear you brought and everything found in the run is gone, half the gold too. You wake up at home on a fresh floor 1 with the storage window open. If the storage holds nothing to fight with, a plain iron dagger and a potion wait there so the next run can start. The game saves right away, so reloading does not undo a death.
+- Portal home after every boss: when the boss falls, a swirling violet portal opens next to it (away from the stairs). Take it and the whole backpack goes into the storage, or take the stairs down and risk it all. The portal glows, glitters and lights up the room.
+- After a new run the hotbar fills itself with the first weapons and potions you pack, so the hands are never empty by accident.
+- The death screen says what happened ("Dein Rucksack ist verloren."), the map shows storage, campfires and the portal in their own colors, and the prompts read "F  Lager", "F  Rasten" and "F  Nach Hause".
+- The rules live in the new `src/logic/run.ts` (rest spots per room and floor, gold after death, storage after death, banking the backpack). The pixels of the campfire and the portal are pure functions in the new `src/render/camp.ts`.
+- New unit tests in `tests/run.test.ts`: storage only in the start room of floor 1, campfires only in checkpoint rooms and on most floors, gold halved in the player's favor, only the storage survives death, the emergency dagger when nothing can fight, a bow counts only with arrows, the portal banks every item, flames flicker and stay above the logs, the portal animates and stays inside its oval. The dungeon test now expects the storage chest at the start.
+- With this, all four points of #28 are in. Possible follow-ups later: a real home room separate from floor 1 (right now home is the start room of floor 1), and enemies that come back when you rest at a campfire.
+
+Metrics: no warnings before and after. Weapon balance unchanged, 100% of dungeons reachable, 17.4 → 17.5 enemies per floor (deeper start rooms no longer roll a spawn tile). JavaScript bundle 37.7 kB → 39.1 kB gzip.
+
 ## 2026-12-22 – Day 12: columns, crates, skulls and colored flames (variation inside a biome)
 
 - #16 part 1 is still the first open core issue. Biomes and bigger floors are done; today the third piece: variation inside one biome. Before, every room of a floor looked the same, and floor 4 looked exactly like floor 1.

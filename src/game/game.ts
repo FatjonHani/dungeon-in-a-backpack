@@ -16,6 +16,8 @@ import { DETAIL_COLORS, DETAIL_PIXELS, DUST_LAYERS, dustSpeck, floorDetail, hasS
 import { BIOME_NAMES } from '../logic/biome';
 import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type Flame, type FloorStyle } from '../logic/decor';
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
+import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
+import { CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
 
 export const W = 384;
@@ -30,7 +32,7 @@ type Enemy = {
   state: EnemyState; stateT: number; attackCd: number; tx: number; ty: number; wait: number;
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
 };
-type Prop = { kind: 'chest' | 'checkpoint' | 'stairs'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
+type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal'; x: number; y: number; room: number; opened: boolean; treasure?: boolean };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 type Drop = { x: number; y: number; items: Item[]; t: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
@@ -42,6 +44,8 @@ type Swing = { t: number; dur: number; angle: number; profile: HandProfile; hit:
 type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
 
+const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
+const PROMPTS: Partial<Record<Prop['kind'], string>> = { storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
 const HOTBAR = 5;
 
@@ -479,7 +483,9 @@ export class Game {
     for (const pr of this.props) {
       if (!near(pr.x, pr.y)) continue;
       if (pr.kind === 'chest' && !pr.opened) this.emitGlitter(pr.x, pr.y - 6, pr.treasure ? TREASURE_GLOW : CHEST_GLOW, dt, pr.treasure ? 10 : 8);
-      if (pr.kind === 'checkpoint') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
+      if (pr.kind === 'storage') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
+      if (pr.kind === 'portal') this.emitGlitter(pr.x, pr.y - 14, PORTAL_GLOW, dt, 12);
+      if (pr.kind === 'campfire' && Math.random() < dt * 9) this.effects.emit(pr.x + (Math.random() - 0.5) * 6, pr.y - 8, 1, { colors: ['#fff3b0', '#ffa030', '#ff5a1f'], speed: 8, gravity: -40, max: 1.1 });
     }
     if (Math.random() < dt * 5) {
       const colors = FAIRY_DUST[Math.floor(Math.random() * FAIRY_DUST.length)];
@@ -533,7 +539,8 @@ export class Game {
     }
     if (e.def.boss) {
       this.bossDefeated = true;
-      this.say('Boss besiegt! Die Treppe ist offen.');
+      this.say('Boss besiegt! Portal nach Hause oder Treppe hinab?');
+      this.openPortal(e);
       if (loot.backpackUpgrade) this.spawnUpgrade(e.x, e.y, 2);
     }
   }
@@ -732,13 +739,20 @@ export class Game {
       this.effects.glowBurst(prop.x, prop.y - 8, glow.colors, prop.treasure ? 26 : 16);
       if (prop.treasure) { this.effects.addShake(2); this.say('Schatzkiste!'); }
       this.giveLoot(prop.treasure ? 'treasure' : 'chest', prop);
-    } else if (prop.kind === 'checkpoint') {
+    } else if (prop.kind === 'storage' || prop.kind === 'campfire') {
       this.player.hp = this.player.maxHp;
       this.checkpoint = { x: prop.x, y: prop.y + 10 };
-      this.effects.emit(prop.x, prop.y - 6, 30, { colors: ['#e8ffff', '#7ff3ff', '#2c8fbf'], speed: 30, gravity: -20 });
-      this.effects.glowBurst(prop.x, prop.y - 8, CHECKPOINT_GLOW.colors, 14);
+      const colors = prop.kind === 'storage' ? CHECKPOINT_GLOW.colors : ['#fff3b0', '#ffa030', '#ff5a1f'];
+      this.effects.emit(prop.x, prop.y - 6, 30, { colors, speed: 30, gravity: -20 });
+      this.effects.glowBurst(prop.x, prop.y - 8, colors, 14);
       this.save();
-      this.say('Gespeichert. Leben voll.');
+      if (prop.kind === 'storage') { this.say('Gespeichert. Leben voll.'); this.openInventory('stash'); }
+      else this.say('Am Lagerfeuer gerastet. Gespeichert.');
+    } else if (prop.kind === 'portal') {
+      this.stash = bankBackpack(this.stash, this.backpack.placements.map((pl) => pl.item));
+      this.startRun();
+      this.effects.glowBurst(this.player.x, this.player.y - 10, PORTAL_GLOW.colors, 24);
+      this.say('Zuhause! Alle Beute liegt im Lager.');
       this.openInventory('stash');
     } else if (prop.kind === 'stairs') {
       if (!this.bossDefeated) { this.say('Besiege zuerst den Boss!'); return; }
@@ -761,18 +775,38 @@ export class Game {
     }
   }
 
+  /** After a boss the portal home opens next to where it fell, away from the stairs. */
+  private openPortal(boss: Enemy): void {
+    const stairs = this.props.find((pr) => pr.kind === 'stairs');
+    let x = boss.x, y = boss.y;
+    if (stairs && Math.hypot(stairs.x - x, stairs.y - y) < 40) { x = stairs.x + (stairs.x < boss.x ? 40 : -40); y = stairs.y; }
+    if (!isWalkable(this.dungeon, Math.floor(x / T), Math.floor(y / T))) { x = boss.x; y = boss.y; }
+    this.props.push({ kind: 'portal', x, y, room: boss.room, opened: false });
+    this.effects.glowBurst(x, y - 14, PORTAL_GLOW.colors, 30);
+  }
+
+  /** A new run from home: floor 1 with a fresh layout, the backpack keeps its size but starts empty. */
+  private startRun(): void {
+    this.backpack = new Backpack(this.backpack.width, this.backpack.height);
+    this.hotbar = Array(HOTBAR).fill(null);
+    this.seed = Math.floor(Math.random() * 1e9);
+    this.floor = 1;
+    this.enterFloor();
+    this.save();
+  }
+
+  /** Death costs the whole backpack and half the gold; you wake up at home with only the storage. */
   private respawn(): void {
     const p = this.player;
-    p.hp = p.maxHp;
-    p.x = this.checkpoint.x;
-    p.y = this.checkpoint.y;
+    const lost = p.gold - goldAfterDeath(p.gold);
+    const items = this.backpack.placements.length;
+    p.gold -= lost;
     p.kx = p.ky = 0;
     p.iframes = 1.5;
-    for (const e of this.enemies) if (e.alive) { e.aggro = false; e.state = 'idle'; e.hp = e.maxHp; }
-    const lost = Math.floor(p.gold / 2);
-    p.gold -= lost;
-    this.scene = 'explore';
-    this.say(lost ? `${lost} Gold verloren` : 'Zurück am Checkpoint');
+    this.stash = storageAfterDeath(this.stash);
+    this.startRun();
+    this.say(items ? `Rucksack verloren${lost ? `, ${lost} Gold weg` : ''}` : 'Zuhause aufgewacht');
+    this.openInventory('stash');
   }
 
   // ---------------------------------------------------------------- world rendering
@@ -857,7 +891,9 @@ export class Game {
       lights.push({ x: b.x - cam.x, y: b.y - (big ? 8 : 5) - cam.y, radius: (big ? 34 : 24) + cr.size * 12, color: NEON[cr.color].glow, strength: 0.55 + 0.5 * pulse, bloom: 0.9 });
     }
     for (const pr of this.props) {
-      if (pr.kind === 'checkpoint') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
+      if (pr.kind === 'storage') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
+      if (pr.kind === 'campfire') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 78, color: '#ffa04a', strength: 1.3, flicker: 0.35, bloom: 0.8 });
+      if (pr.kind === 'portal') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 64, color: '#b06bff', strength: 1.2 + 0.2 * Math.sin(this.time * 3), flicker: 0.1, bloom: 1 });
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
       if (pr.kind === 'chest' && !pr.opened) lights.push(pr.treasure ? { x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 28, color: TREASURE_GLOW.colors[1], strength: 0.7, flicker: 0.15 } : { x: pr.x - cam.x, y: pr.y - 6 - cam.y, radius: 22, color: '#ffd166', strength: 0.7, flicker: 0.1 });
     }
@@ -900,7 +936,7 @@ export class Game {
       const drop = this.nearestDrop();
       const pr = this.nearestProp();
       if (drop) this.text('F  Beute', drop.x - cam.x, drop.y - 18 - cam.y, '#ffffff', 'center');
-      else if (pr) this.text(pr.kind === 'checkpoint' ? 'F  Rasten' : pr.kind === 'stairs' ? 'F  Hinab' : pr.opened ? '' : 'F  Öffnen', pr.x - cam.x, pr.y - 22 - cam.y, '#ffffff', 'center');
+      else if (pr) this.text(PROMPTS[pr.kind] ?? (pr.opened ? '' : 'F  Öffnen'), pr.x - cam.x, pr.y - 22 - cam.y, '#ffffff', 'center');
       this.drawCrosshair();
     }
     this.renderHud();
@@ -1381,16 +1417,28 @@ export class Game {
   }
 
   private drawProp(pr: Prop, x: number, y: number): void {
-    if (pr.kind !== 'stairs') this.shadow(x, y, 16);
+    if (pr.kind !== 'stairs' && pr.kind !== 'portal') this.shadow(x, y, 16);
     if (pr.kind === 'chest' && pr.treasure && !pr.opened) {
       // treasure chests shimmer purple and gold, the tint breathes so they catch the eye
       const pulse = 0.35 + 0.15 * Math.sin(this.time * 4 + pr.x);
       drawSpriteTinted(this.ctx, art('chest'), x, y, TREASURE_GLOW.colors[1], pulse, 0);
     } else if (pr.kind === 'chest') drawSprite(this.ctx, art(pr.opened ? 'chestOpen' : 'chest'), x, y, pr.opened ? 2 : 0);
-    if (pr.kind === 'checkpoint') {
-      drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
+    if (pr.kind === 'storage') drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
+    if (pr.kind === 'campfire') { this.pixels(CAMPFIRE_BASE, x, y); this.pixels(campfireFlame(this.time), x, y); }
+    if (pr.kind === 'portal') {
+      const c = this.ctx;
+      c.globalAlpha = 0.55 + 0.1 * Math.sin(this.time * 4);
+      c.fillStyle = '#1a0838'; c.beginPath(); c.ellipse(x, y - 13, 8, 12, 0, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 0.35; c.fillStyle = '#8a3cff'; c.beginPath(); c.ellipse(x, y, 10, 3, 0, 0, Math.PI * 2); c.fill();
+      c.globalAlpha = 1;
+      this.pixels(portalPixels(this.time), x, y);
     }
     if (pr.kind === 'stairs') drawSprite(this.ctx, art('stairs'), x, y + 2, 0);
+  }
+
+  private pixels(list: Pixel[], x: number, y: number): void {
+    const c = this.ctx;
+    for (const p of list) { c.fillStyle = p.c; c.fillRect(Math.round(x) + p.x, Math.round(y) + p.y, 1, 1); }
   }
 
   /** A crystal cluster from the cache: pixel shards plus a few glowing crumbs at the base. */
@@ -1616,6 +1664,12 @@ export class Game {
     this.list = [];
     this.activeDrop = null;
     this.validateHands();
+    // after a new run the hands are empty: put the first holdable items on the hotbar
+    if (this.hotbar.every((uid) => uid === null)) {
+      const held = this.backpack.placements.map((pl) => pl.item).filter((it) => this.holdable(it)).slice(0, HOTBAR);
+      held.forEach((it, i) => { this.hotbar[i] = it.uid; });
+      this.active = 0;
+    }
     this.scene = 'explore';
   }
 
@@ -1816,19 +1870,20 @@ export class Game {
     }
     for (const pr of this.props) {
       if (!this.explored.has(pr.room)) continue;
-      c.fillStyle = pr.kind === 'checkpoint' ? '#7ff3ff' : pr.kind === 'stairs' ? '#b78aff' : pr.opened ? '#5a4a30' : pr.treasure ? '#c06bff' : '#ffd166';
+      c.fillStyle = pr.kind === 'storage' ? '#7ff3ff' : pr.kind === 'campfire' ? '#ff8a3d' : pr.kind === 'portal' ? '#ff7bf0' : pr.kind === 'stairs' ? '#b78aff' : pr.opened ? '#5a4a30' : pr.treasure ? '#c06bff' : '#ffd166';
       c.fillRect(Math.round(ox + (pr.x / (T * 8)) * cs) - 2, Math.round(oy + (pr.y / (T * 8)) * cs) - 2, 4, 4);
     }
     for (const e of this.enemies) if (e.alive && e.def.boss && this.explored.has(e.room)) { c.fillStyle = '#ff4d3d'; c.fillRect(Math.round(ox + (e.x / (T * 8)) * cs) - 3, Math.round(oy + (e.y / (T * 8)) * cs) - 3, 6, 6); }
     if (Math.floor(this.time * 3) % 2 === 0) { c.fillStyle = '#ffffff'; c.fillRect(Math.round(ox + (this.player.x / (T * 8)) * cs) - 2, Math.round(oy + (this.player.y / (T * 8)) * cs) - 2, 4, 4); }
-    this.text('weiß Du  türkis Checkpoint  gelb Truhe  rot Boss  lila Treppe', W / 2, H - 10, '#a9b0c8', 'center', 6);
+    this.text('weiß Du  türkis Lager  orange Feuer  gelb Truhe  rot Boss  lila Treppe', W / 2, H - 10, '#a9b0c8', 'center', 6);
   }
 
   private renderDead(): void {
     const c = this.ctx;
     c.fillStyle = 'rgba(30,0,6,0.8)'; c.fillRect(0, 0, W, H);
     this.text('DU BIST GEFALLEN', W / 2, H / 2 - 10, '#ff4d6a', 'center', 16);
-    this.text('Enter: zurück zum letzten Checkpoint', W / 2, H / 2 + 16, '#ffffff', 'center');
+    this.text('Dein Rucksack ist verloren.', W / 2, H / 2 + 14, '#ffb3c0', 'center');
+    this.text('Enter: zu Hause aufwachen', W / 2, H / 2 + 28, '#ffffff', 'center');
   }
 
   // ---------------------------------------------------------------- helpers
