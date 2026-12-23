@@ -38,6 +38,10 @@ resetArtCache();
 game = new Game(ctx, new Input(canvas, W, H));
 game.pixelScale = pixelScale;
 (window as unknown as { __game: Game }).__game = game;
+// browsers allow audio only after a user gesture
+const unlockAudio = () => game?.audio.unlock();
+window.addEventListener('keydown', unlockAudio);
+window.addEventListener('mousedown', unlockAudio);
 (window as unknown as { __items: unknown }).__items = { createItem };
 let last = performance.now();
 function frame(now: number): void {

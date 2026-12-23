@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-23 – Day 13g: sound effects and music (#47)
+
+- `wichtig` request from the owner: the game was completely silent.
+- 25 sound effects, all made with the Web Audio API from short synthesizer layers (tones that slide in pitch, and filtered noise), so the game needs no audio files: sword swing and spear thrust, bow shot, spell, lightning, hit and critical hit, enemy death, the warning beep when an enemy winds up (only when it is close), the alert when a pack spots you, getting hurt, blocking, dodging, chest and treasure chest, coins, picking up loot, drinking, resting, portal, stairs, death, the boss and its fall, backpack upgrades and the menu.
+- Every sound gets a slightly different pitch each time (±6%), and fast repeats of the same sound are limited, so hits and coins do not turn into noise.
+- Quiet music: a slow arpeggio on a pentatonic scale with a soft bass, different per place: warm on the title screen, low and calm in the stone dungeon, high and glassy in the ice cave, fast and dark in the lava pit. Notes are scheduled a little ahead so they never stutter.
+- N steps the volume through full, half and off ("Ton an", "Ton leise", "Ton aus"), saved in the browser. The help line mentions it. Browsers only allow audio after a user gesture, so it starts with the first key press or click; if audio is not available the game simply stays silent.
+- Recipes in the new `src/render/sound.ts` (pure data and helpers), playback in the new `src/game/audio.ts`. New unit tests in `tests/sound.test.ts`: every layer is audible but not too loud, combat sounds are short, pitch variation, the volume cycle and music for every biome.
+
+Metrics: no warnings before and after. JavaScript bundle 41.6 kB → 43.8 kB gzip (well below the 150 kB budget).
+
 ## 2026-12-23 – Day 13f: arrow keys in the title menu (#54)
 
 - New `wichtig` request from the owner: the title menu must work with the arrow keys.
