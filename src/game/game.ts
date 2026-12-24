@@ -3,7 +3,7 @@ import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
-import { flowField, nextStep, packOf } from '../logic/ai';
+import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
 import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
@@ -39,6 +39,8 @@ type Enemy = {
   hp: number; maxHp: number; damage: number; armor: number; cooldown: number;
   state: EnemyState; stateT: number; attackCd: number; tx: number; ty: number; wait: number;
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
+  /** circling direction around the player, time until the next dodge try, afterimages of a dodge */
+  orbitDir: 1 | -1; dodgeCd: number; ghosts: Array<{ x: number; y: number; t: number }>;
 };
 type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
@@ -176,7 +178,7 @@ export class Game {
       const x = s.x * T + T / 2, y = s.y * T + T - 2;
       if (s.kind === 'enemy') {
         const stats = scaleEnemy(ENEMIES[s.enemy], this.floor);
-        this.enemies.push({ id: id++, def: stats.def, x, y, room: s.room, alive: true, hp: stats.hp, maxHp: stats.hp, damage: stats.damage, armor: stats.armor, cooldown: stats.cooldown, state: 'idle', stateT: 0, attackCd: 1, tx: x, ty: y, wait: Math.random() * 2, vx: 0, vy: 0, flip: false, moving: false, flash: 0, status: { burn: 0, poison: 0, slow: 0 }, dotT: 0, aggro: false });
+        this.enemies.push({ id: id++, def: stats.def, x, y, room: s.room, alive: true, hp: stats.hp, maxHp: stats.hp, damage: stats.damage, armor: stats.armor, cooldown: stats.cooldown, state: 'idle', stateT: 0, attackCd: 1, tx: x, ty: y, wait: Math.random() * 2, vx: 0, vy: 0, flip: false, moving: false, flash: 0, status: { burn: 0, poison: 0, slow: 0 }, dotT: 0, aggro: false, orbitDir: id % 2 === 0 ? 1 : -1, dodgeCd: 0, ghosts: [] });
       } else this.props.push({ kind: s.kind, x, y, room: s.room, opened: false, treasure: s.kind === 'chest' && s.treasure, npc: s.kind === 'npc' ? s.npc : undefined, line: 0 });
     }
     this.player.x = this.dungeon.start.x * T + T / 2;
@@ -413,6 +415,7 @@ export class Game {
     if (profile.style === 'swing' || profile.style === 'thrust') {
       this.audio.play(profile.style === 'thrust' ? 'thrust' : 'swing');
       this.swings.push({ t: 0, dur: profile.style === 'thrust' ? 0.16 : Math.min(0.28, 0.14 + profile.cooldown * 0.12), angle: p.aim, profile, hit: new Set() });
+      for (const e of this.enemies) if (e.alive && Math.hypot(e.x - p.x, e.y - p.y) < profile.reach + 14) this.tryDodge(e, p.x, p.y, p.aim);
       return;
     }
     if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.useCd = 0.6; return; }
@@ -467,6 +470,7 @@ export class Game {
       }
       for (const e of this.enemies) {
         if (!e.alive || s.hit.has(e.id)) continue;
+        if (e.dodgeCd === 0 && shotThreatens(s.x, s.y, s.vx, s.vy, e.x, e.y - 6, e.def.radius)) this.tryDodge(e, s.x, s.y, Math.atan2(s.vy, s.vx));
         if (Math.hypot(e.x - s.x, e.y - 6 - s.y) < e.def.radius + 3) {
           const profile = pierceProfile(s.profile, s.hit.size) ?? s.profile;
           s.hit.add(e.id);
@@ -686,6 +690,9 @@ export class Game {
     const p = this.player;
     e.flash = Math.max(0, e.flash - dt);
     e.attackCd = Math.max(0, e.attackCd - dt);
+    e.dodgeCd = Math.max(0, e.dodgeCd - dt);
+    for (const g of e.ghosts) g.t -= dt;
+    if (e.ghosts.length && e.ghosts[0].t <= 0) e.ghosts = e.ghosts.filter((g) => g.t > 0);
     e.status.burn = Math.max(0, e.status.burn - dt);
     e.status.slow = Math.max(0, e.status.slow - dt);
     e.dotT += dt;
@@ -738,6 +745,12 @@ export class Game {
         return;
       }
       e.tx = p.x; e.ty = p.y;
+      // agile enemies keep their distance and circle while their attack recovers, then close in
+      const tactics = TACTICS[e.def.id];
+      if (shouldOrbit(tactics, e.attackCd, dist) && this.clearPath(e.x, e.y, p.x, p.y)) {
+        const o = orbitTarget(e.x, e.y, p.x, p.y, tactics.orbit, e.orbitDir);
+        e.tx = o.x; e.ty = o.y;
+      }
       // no clear view: follow the flow field around walls, columns and crates
       if (this.flow && !this.clearPath(e.x, e.y, p.x, p.y)) {
         const step = nextStep(this.dungeon, this.flow, Math.floor(e.x / T), Math.floor((e.y - 2) / T));
@@ -760,9 +773,29 @@ export class Game {
     const movedY = this.moveBody(e, 0, (dy / d) * speed * dt);
     if (!e.aggro && roomAtTile(this.dungeon, Math.floor(e.x / T), Math.floor((e.y - 4) / T)) !== e.room) { e.x = before.x; e.y = before.y; e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
     if (!movedX && !movedY && !e.aggro) { e.wait = 0.5; e.tx = e.x; e.ty = e.y; }
+    if (!movedX && !movedY && e.aggro) e.orbitDir = e.orbitDir === 1 ? -1 : 1;
     // blocked on one axis while chasing (a corner of a wall or column): slide along it at full speed
     if (e.aggro && !movedX && Math.abs(dy) > 0.5) this.moveBody(e, 0, Math.sign(dy) * Math.min(Math.abs(dy), speed * dt));
     if (e.aggro && !movedY && Math.abs(dx) > 0.5) this.moveBody(e, Math.sign(dx) * Math.min(Math.abs(dx), speed * dt), 0);
+  }
+
+  /**
+   * Agile enemies (skeletons, pumpkin heads) jump aside from a swing or a projectile. Never during
+   * their own attack, so a committed attack can always be punished; deeper floors dodge more often.
+   */
+  private tryDodge(e: Enemy, ox: number, oy: number, angle: number): void {
+    if (!e.aggro || e.dodgeCd > 0 || e.state === 'windup' || e.state === 'attack' || e.status.slow > 0) return;
+    const chance = dodgeChance(e.def.id, this.floor);
+    if (chance === 0) return;
+    if (!this.rng.chance(chance)) { e.dodgeCd = DODGE_RETRY; return; }
+    e.dodgeCd = DODGE_COOLDOWN;
+    const dir = dodgeDirection(e.x, e.y, ox, oy, angle);
+    e.vx = dir.x * DODGE_SPEED; e.vy = dir.y * DODGE_SPEED;
+    e.orbitDir = e.orbitDir === 1 ? -1 : 1;
+    e.ghosts = [0, 1, 2].map((i) => ({ x: e.x + dir.x * i * 4, y: e.y + dir.y * i * 4, t: 0.22 + i * 0.06 }));
+    this.effects.emit(e.x, e.y, 8, { colors: ['#e8dcc8', '#a89a86', '#6f6457'], speed: 30, gravity: -10, max: 0.4 });
+    this.effects.text(e.x, e.y - 22, 'Ausgewichen', '#c9d4ff');
+    this.audio.play('dash', 0.6);
   }
 
   /** Enemies push each other apart, so a pack spreads around the player instead of stacking up. */
@@ -1425,6 +1458,13 @@ export class Game {
     const c = this.ctx;
     const name = art(`${e.def.sprite}${e.moving ? 'Run' : 'Idle'}`);
     const frame = this.time * 7 + e.id;
+    // afterimages of a dodge jump: fading pale copies of the sprite where it just stood
+    for (const g of e.ghosts) {
+      if (g.t <= 0) continue;
+      c.globalAlpha = Math.min(0.55, g.t * 2);
+      drawSpriteTinted(c, name, x + g.x - e.x, y + g.y - e.y, '#c9d4ff', 0.7, frame, e.flip);
+    }
+    c.globalAlpha = 1;
     this.shadow(x, y, spriteSize(name).w);
     if (e.flash > 0) drawSpriteTinted(c, name, x, y, '#ffffff', 0.85, frame, e.flip);
     else if (e.state === 'windup') drawSpriteTinted(c, name, x, y, '#ff3040', 0.3 + 0.3 * Math.sin(this.time * 40), frame, e.flip);

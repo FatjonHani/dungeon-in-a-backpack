@@ -58,6 +58,7 @@
     "Eingang",
     "Seltenheit",
     "Art",
-    "Name"
+    "Name",
+    "Ausgewichen"
   ]
 }

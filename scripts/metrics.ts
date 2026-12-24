@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { Backpack } from '../src/logic/backpack';
+import { dodgeChance } from '../src/logic/ai';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { allRoomsReachable, generateDungeon } from '../src/logic/dungeon';
 import { createItem, isWeapon, ITEMS } from '../src/logic/items';
@@ -114,6 +115,7 @@ const md = [
   `- ${metrics.dungeon.avgTreasureChests} treasure chests in dead ends per floor on average`,
   `- Decorations per floor: ${metrics.dungeon.avgDecor.columns} columns, ${metrics.dungeon.avgDecor.crates} crates, ${metrics.dungeon.avgDecor.skulls} skulls`,
   `- Rooms per floor size: ${metrics.dungeon.roomsByFloor.map((r, i) => `floor ${i + 1}: ${r}`).join(', ')}`,
+  `- Dodge chance (skeleton / pumpkin head): ${[1, 5, 10, 20].map((f) => `floor ${f}: ${Math.round(dodgeChance('skeleton', f) * 100)}% / ${Math.round(dodgeChance('pumpkin', f) * 100)}%`).join(', ')}`,
   '',
   '## Bundle size',
   '',

@@ -67,6 +67,7 @@ These ideas are kept on purpose and the owner will keep developing the game afte
 11. #14 Mana bar for magic
 12. #6 Materials must look different
 13. #5 More weapon types (throwing axes still missing)
+14. #49 More complex Tetris shapes for items
 
 When the owner opens a new issue, sort it into one of these lists by the same rule in the same pull request where you work on the next task.
 
