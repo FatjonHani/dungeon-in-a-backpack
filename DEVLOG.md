@@ -2,6 +2,18 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-24 – Day 13n: enemies circle, keep their distance and dodge (part of #15)
+
+- `wichtig` issue #15 was still open with one missing piece: enemies that keep their distance, circle around the player and dodge.
+- Circling: skeletons and pumpkin heads no longer hug the knight while their attack recovers. They step back to a ring around him (34 pixels for skeletons, 28 for pumpkin heads) and walk around it, each pack member in its own direction, and only close in when their next attack is ready. When a wall blocks them they turn and circle the other way. Hitting them is now a question of timing.
+- Dodging: the same two enemies jump aside when a swing starts close to them or a projectile is about to hit them. The jump goes at a right angle to the attack, leaves pale afterimages and a puff of dust, and shows "Ausgewichen". Chance on floor 1: 20% (skeleton) and 30% (pumpkin head), plus 5 points per floor, at most 55%, so some hits always land. Fair rules: no dodging during their own red warning or attack (a committed attack can always be punished), none while slowed by frost, and a cooldown of 1.6 seconds after a dodge (0.5 seconds after a failed roll).
+- Slimes, zombies and the orc boss stay simple brutes, so every enemy type plays differently.
+- The rules live in `src/logic/ai.ts` (`TACTICS`, `dodgeChance`, `orbitTarget`, `shouldOrbit`, `shotThreatens`, `dodgeDirection`); the dodge roll uses the seeded `createRng`. New unit tests in `tests/tactics.test.ts`. The metrics report now lists the dodge chance per floor.
+- Sorted the new owner issue #49 (more complex item shapes) into the later list in `AGENTS.md`.
+- Checked in headless Chrome on floor 4: skeletons and pumpkin heads circle, dodge dagger swings with afterimages, no page errors.
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged. New line: dodge chance floor 1: 20% / 30%, floor 5: 40% / 50%, floor 10: 55% / 55%. JavaScript bundle 50.7 kB → 51.4 kB gzip.
+
 ## 2026-12-24 – Day 13m: scrolling and sorting in the storage
 
 - Owner request: the storage must scroll and sort, by rarity and whatever else is handy. Before, the list just ran out of its box once there were more than 15 items.
