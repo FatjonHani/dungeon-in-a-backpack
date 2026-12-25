@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createItem } from '../src/logic/items';
+import { RARITY_ORDER, type Rarity } from '../src/logic/rarity';
 import { Effects } from '../src/render/effects';
 import { bestGlow, CHEST_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteAlpha, moteColor, moteWobble, RARITY_GLOW } from '../src/render/glitter';
 
 describe('loot glitter', () => {
-  it('colors weapons and armor by rarity, better material means higher rarity', () => {
-    expect(itemGlow(createItem('sword', 'iron')).colors).toEqual(RARITY_GLOW.common);
-    expect(itemGlow(createItem('sword', 'silver')).colors).toEqual(RARITY_GLOW.rare);
-    expect(itemGlow(createItem('armor', 'gold')).colors).toEqual(RARITY_GLOW.epic);
-    expect(itemGlow(createItem('bow', 'diamond')).colors).toEqual(RARITY_GLOW.legendary);
-    const ranks = (['iron', 'silver', 'gold', 'diamond'] as const).map((t) => itemGlow(createItem('axe', t)).rank);
-    expect(ranks).toEqual([0, 1, 2, 3]);
+  it('colors weapons and armor by their rolled rarity, not by their material', () => {
+    const withRarity = (id: string, tier: 'iron' | 'gold' | 'diamond', rarity: Rarity) => ({ ...createItem(id, tier), rarity });
+    expect(itemGlow(createItem('sword', 'diamond')).colors).toEqual(RARITY_GLOW.common);
+    expect(itemGlow(withRarity('sword', 'iron', 'rare')).colors).toEqual(RARITY_GLOW.rare);
+    expect(itemGlow(withRarity('armor', 'gold', 'epic')).colors).toEqual(RARITY_GLOW.epic);
+    expect(itemGlow(withRarity('bow', 'iron', 'legendary')).colors).toEqual(RARITY_GLOW.legendary);
+    const ranks = RARITY_ORDER.map((r) => itemGlow(withRarity('axe', 'iron', r)).rank);
+    expect(ranks).toEqual([0, 1, 2, 3, 4]);
   });
 
   it('lets gems keep their own color', () => {
@@ -21,7 +23,7 @@ describe('loot glitter', () => {
 
   it('shows the best item of a pile', () => {
     expect(bestGlow([])).toBeNull();
-    const pile = [createItem('arrows', 'iron', 5), createItem('dagger', 'gold'), createItem('ruby')];
+    const pile = [createItem('arrows', 'iron', 5), { ...createItem('dagger', 'iron'), rarity: 'epic' as const }, createItem('ruby')];
     expect(bestGlow(pile)).toEqual(itemGlow(pile[1]));
   });
 

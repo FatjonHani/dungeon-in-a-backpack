@@ -11,6 +11,7 @@ import { dodgeChance } from '../src/logic/ai';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { allRoomsReachable, generateDungeon } from '../src/logic/dungeon';
 import { createItem, isWeapon, ITEMS } from '../src/logic/items';
+import { RARITY_ORDER, rarityChances } from '../src/logic/rarity';
 import { createRng } from '../src/logic/rng';
 import { applyElements, handProfile, rollHit, statusDps } from '../src/logic/weapons';
 
@@ -116,6 +117,10 @@ const md = [
   `- Decorations per floor: ${metrics.dungeon.avgDecor.columns} columns, ${metrics.dungeon.avgDecor.crates} crates, ${metrics.dungeon.avgDecor.skulls} skulls`,
   `- Rooms per floor size: ${metrics.dungeon.roomsByFloor.map((r, i) => `floor ${i + 1}: ${r}`).join(', ')}`,
   `- Dodge chance (skeleton / pumpkin head): ${[1, 5, 10, 20].map((f) => `floor ${f}: ${Math.round(dodgeChance('skeleton', f) * 100)}% / ${Math.round(dodgeChance('pumpkin', f) * 100)}%`).join(', ')}`,
+  '',
+  '## Loot rarity (chance per weapon or armor drop: common / rare / epic / legendary / mythic)',
+  '',
+  ...(['enemy', 'chest', 'treasure', 'boss'] as const).map((source) => `- ${source}: ${[1, 5, 10, 20].map((f) => `floor ${f}: ${RARITY_ORDER.map((r) => `${+(rarityChances(f, source)[r] * 100).toFixed(1)}%`).join(' / ')}`).join(', ')}`),
   '',
   '## Bundle size',
   '',

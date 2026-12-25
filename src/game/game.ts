@@ -13,7 +13,7 @@ import { battleLevel, fireLevel } from '../render/sound';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { applyElements, armorValue, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
+import { applyElements, armorValue, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
 import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
@@ -26,7 +26,8 @@ import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
 import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
 import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
-import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, type Glow } from '../render/glitter';
+import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, type Glow } from '../render/glitter';
+import { BONUS_TEXT, RARITIES, rarityRank } from '../logic/rarity';
 
 export const W = 384;
 export const H = 216;
@@ -92,6 +93,8 @@ export class Game {
   shots: Shot[] = [];
   arcs: Arc[] = [];
   drops: Drop[] = [];
+  /** A short bright flash when legendary or mythic loot appears. */
+  private lootFlash = { t: 0, color: '#ffc83d' };
   /** The loot list as it was when the loot window opened, to see what was picked up. */
   private lootBefore: Item[] = [];
   coins: Coin[] = [];
@@ -230,6 +233,8 @@ export class Game {
     const item = createItem(it.defId, it.tier, it.count);
     item.rotation = it.rotation;
     if (it.sockets) item.sockets = it.sockets.map((sk) => ({ ...sk }));
+    if (it.rarity) item.rarity = it.rarity;
+    if (it.bonuses) item.bonuses = it.bonuses.map((b) => ({ ...b }));
     return item;
   }
 
@@ -269,6 +274,7 @@ export class Game {
     this.toast.life -= dt;
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
+    this.lootFlash.t = Math.max(0, this.lootFlash.t - dt);
     this.audio.music(this.scene === 'title' || !this.dungeon || this.floor === HUB_FLOOR ? 'title' : this.dungeon.biome);
     this.updateSoundscape();
     this.audio.update();
@@ -301,6 +307,11 @@ export class Game {
     if (this.scene === 'gate') this.renderGate();
     if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
+    if (this.lootFlash.t > 0) {
+      c.globalAlpha = Math.min(1, this.lootFlash.t / 0.45) * 0.45;
+      c.fillStyle = this.lootFlash.color; c.fillRect(0, 0, W, H);
+      c.globalAlpha = 1;
+    }
   }
 
   // ---------------------------------------------------------------- title
@@ -521,6 +532,7 @@ export class Game {
   private hitEnemy(e: Enemy, profile: HandProfile, angle: number): void {
     const hit = rollHit(profile, e.armor, this.rng);
     e.hp -= hit.damage;
+    if (profile.lifesteal) this.player.hp = Math.min(this.player.maxHp, this.player.hp + hit.damage * profile.lifesteal);
     e.flash = 0.12;
     this.audio.play(hit.crit ? 'crit' : 'hit');
     if (!e.aggro) this.alert(e);
@@ -608,6 +620,7 @@ export class Game {
     if (loot.items.length) {
       this.drops.push({ x: e.x, y: e.y, items: loot.items, t: 0 });
       this.effects.glowBurst(e.x, e.y - 6, bestGlow(loot.items)!.colors, 12);
+      this.announceLoot(loot.items, e.x, e.y - 6);
     }
     if (e.def.boss) {
       this.bossDefeated = true;
@@ -933,9 +946,30 @@ export class Game {
     if (loot.gold) this.effects.text(this.player.x, this.player.y - 26, `+${loot.gold} Gold`, '#ffd166');
     if (loot.items.length) {
       this.effects.glowBurst(at.x, at.y - 10, bestGlow(loot.items)!.colors, 14);
+      this.announceLoot(loot.items, at.x, at.y - 10);
       this.activeDrop = null;
       this.openInventory('loot', loot.items);
     }
+  }
+
+  /** Legendary and mythic loot: a short flash in its color, a burst of glitter and a message. */
+  private announceLoot(items: Item[], x: number, y: number): void {
+    const best = items.reduce((b, it) => (rarityRank(it.rarity) > rarityRank(b?.rarity) ? it : b), items[0]);
+    const rank = rarityRank(best?.rarity);
+    if (!best || rank < 3) return;
+    const colors = RARITY_GLOW[best.rarity!];
+    this.lootFlash = { t: 0.45, color: colors[1] };
+    this.effects.glowBurst(x, y, colors, rank === 4 ? 40 : 26);
+    this.effects.addShake(rank === 4 ? 3 : 2);
+    this.say(`${RARITIES[best.rarity!].name}e Beute!`);
+  }
+
+  /** The color of an item's name and frame: its rarity, mythic walks through the rainbow. */
+  private rarityColor(item: Item): string {
+    const def = defOf(item);
+    if (!hasTier(def)) return '#ffffff';
+    const glow = itemGlow(item);
+    return item.rarity === 'mythic' ? moteColor(glow.colors, this.time, 0) : RARITIES[item.rarity ?? 'common'].color;
   }
 
   /** After a boss the portal home opens next to where it fell, away from the stairs. */
@@ -1552,13 +1586,40 @@ export class Game {
 
   private drawDrop(dr: Drop, x: number, y: number): void {
     const bob = Math.sin(this.time * 4 + dr.x) * 1.5;
-    const best = [...dr.items].sort((a, b) => tierRank(b) - tierRank(a))[0];
+    const best = [...dr.items].sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity) || tierRank(b) - tierRank(a))[0];
     if (!best) return;
+    if (rarityRank(best.rarity) >= 3) this.drawLootBeam(this.rarityColor(best), x, y);
     const name = art(defOf(best).sprite);
     const size = spriteSize(name);
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
     this.shadow(x, y + 1, 12, 2 + bob);
     this.drawGear(best, name, x, y - 2 + bob, best.tier === 'iron' ? 0 : 0.4, scale);
+  }
+
+  /** A pillar of light above legendary and mythic loot, so it can be seen across the room. */
+  private drawLootBeam(color: string, x: number, y: number): void {
+    const c = this.ctx;
+    const pulse = 0.75 + 0.25 * Math.sin(this.time * 5);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const g = c.createLinearGradient(0, y - 70, 0, y);
+    g.addColorStop(0, color + '00');
+    g.addColorStop(0.6, color + '55');
+    g.addColorStop(1, color + 'aa');
+    c.fillStyle = g;
+    const bx = Math.round(x);
+    // soft outer glow, the colored beam and a white core
+    c.globalAlpha = pulse * 0.35; c.fillRect(bx - 7, Math.round(y) - 70, 14, 70);
+    c.globalAlpha = pulse; c.fillRect(bx - 3, Math.round(y) - 70, 6, 70);
+    c.fillStyle = '#ffffff';
+    c.globalAlpha = pulse * 0.6;
+    c.fillRect(bx - 1, Math.round(y) - 56, 2, 56);
+    // a glowing ring on the floor
+    c.globalAlpha = pulse * 0.5;
+    c.fillStyle = color;
+    c.fillRect(bx - 6, Math.round(y), 12, 1);
+    c.fillRect(bx - 4, Math.round(y) - 1, 8, 1);
+    c.restore();
   }
 
   private drawUpgrade(u: Upgrade, x: number, y: number): void {
@@ -1705,7 +1766,7 @@ export class Game {
       this.text(`${i + 1}`, x + 2, y + 7, selected ? '#ffd166' : '#ffffff', 'left', 6);
     }
     const held = this.activeItem();
-    if (held) this.text(itemLabel(held), W / 2, H - 28, hasTier(defOf(held)) ? TIERS[held.tier].color : '#ffffff', 'center', 6);
+    if (held) this.text(itemLabel(held), W / 2, H - 28, this.rarityColor(held), 'center', 6);
     if (held && defOf(held).kind === 'ranged') { const arrows = arrowCount(this.backpack); this.text(`${arrows} Pfeile`, bx + HOTBAR * 22 + 6, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6); }
     if (p.dashCd > 0) { c.fillStyle = '#4c4568'; c.fillRect(bx - 18, H - 8, 12, 3); c.fillStyle = '#7ff3ff'; c.fillRect(bx - 18, H - 8, Math.round(12 * (1 - p.dashCd / 0.75)), 3); }
     if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  N Ton', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
@@ -1943,6 +2004,24 @@ export class Game {
       c.fillRect(o.x + x * o.cell, o.y + y * o.cell + fine - 0.5, o.cell - 1, 1);
     }
     for (const p of bag.placements) this.drawItemInBag(p.item, o.x + p.x * fine, o.y + p.y * fine, fine, 1);
+    // rare and better items get a frame in their rarity color
+    for (const p of bag.placements) {
+      const rank = rarityRank(p.item.rarity);
+      if (rank < 1) continue;
+      const cells = Backpack.footprint(p.item, p.x, p.y);
+      const inside = new Set(cells.map(([x, y]) => `${x},${y}`));
+      c.fillStyle = this.rarityColor(p.item);
+      // only the outer edge of the item, brighter and pulsing for legendary and mythic
+      c.globalAlpha = rank >= 3 ? 0.75 + 0.25 * Math.sin(this.time * 4) : 0.85;
+      for (const [x, y] of cells) {
+        const px = o.x + x * fine, py = o.y + y * fine;
+        if (!inside.has(`${x},${y - 1}`)) c.fillRect(px, py, fine, 1);
+        if (!inside.has(`${x},${y + 1}`)) c.fillRect(px, py + fine - 1, fine, 1);
+        if (!inside.has(`${x - 1},${y}`)) c.fillRect(px, py, 1, fine);
+        if (!inside.has(`${x + 1},${y}`)) c.fillRect(px + fine - 1, py, 1, fine);
+      }
+      c.globalAlpha = 1;
+    }
     for (const p of bag.placements) {
       if (!isWeapon(defOf(p.item))) continue;
       const elements = bag.elementsFor(p.item.uid);
@@ -1996,7 +2075,7 @@ export class Game {
       if (i < shown.from || i >= shown.to) return;
       const s = this.listSlot(i);
       c.fillStyle = '#2a2537'; c.fillRect(s.x, s.y, s.s, s.s);
-      c.strokeStyle = TIERS[item.tier].color; c.strokeRect(s.x + 0.5, s.y + 0.5, s.s - 1, s.s - 1);
+      c.strokeStyle = hasTier(defOf(item)) ? this.rarityColor(item) : TIERS[item.tier].color; c.strokeRect(s.x + 0.5, s.y + 0.5, s.s - 1, s.s - 1);
       this.drawIcon(item, s.x + 2, s.y + 2, s.s - 4, s.s - 4, 0);
       if (item.count > 1) this.text(`${item.count}`, s.x + s.s - 2, s.y + s.s - 2, '#ffffff', 'right', 6);
     });
@@ -2077,12 +2156,14 @@ export class Game {
   private tooltip(item: Item, mx: number, my: number): void {
     const c = this.ctx;
     const def = defOf(item);
-    const lines: Array<[string, string]> = [[itemLabel(item), hasTier(def) ? TIERS[item.tier].color : '#ffffff']];
+    const lines: Array<[string, string]> = [[itemLabel(item), this.rarityColor(item)]];
+    if (hasTier(def)) lines.push([`${RARITIES[item.rarity ?? 'common'].name}  ${TIERS[item.tier].name}`, this.rarityColor(item)]);
+    for (const b of item.bonuses ?? []) lines.push([BONUS_TEXT[b.kind](b.value), '#b8f0ff']);
     const profile = handProfile(this.backpack, item);
     if (def.damage) lines.push([`Schaden ${profile.damage}  alle ${profile.cooldown}s`, '#ffb3a0']);
     if (profile.style === 'swing' || profile.style === 'thrust') lines.push([`Reichweite ${profile.reach}  Rückstoß ${profile.knockback}`, '#c9cfdd']);
     if (profile.pierce > 0) lines.push([`Pfeile durchschlagen ${profile.pierce} Gegner`, '#fff3b0']);
-    if (def.defense) lines.push([`Rüstung +${Math.round(def.defense * TIERS[item.tier].multiplier)}`, '#a0c8ff']);
+    if (def.defense) lines.push([`Rüstung +${itemDefense(item)}`, '#a0c8ff']);
     if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
     for (const sk of item.sockets ?? []) lines.push([`Eingesetzt: ${gemName(sk)}`, elementColor(ITEMS[sk.defId].element!)]);
@@ -2366,7 +2447,7 @@ export class Game {
     this.text('IN DER HAND', bx + bw / 2, by + 10, '#8a8fa8', 'center', 5);
     if (weapon && isWeapon(defOf(weapon))) {
       this.drawIcon(weapon, bx + bw / 2 - 18, by + 16, 36, 36, 0);
-      this.text(itemLabel(weapon), bx + bw / 2, by + 62, hasTier(defOf(weapon)) ? TIERS[weapon.tier].color : '#ffffff', 'center', 6);
+      this.text(itemLabel(weapon), bx + bw / 2, by + 62, this.rarityColor(weapon), 'center', 6);
       const profile = handProfile(this.backpack, weapon);
       this.text(`Schaden ${profile.damage}`, bx + bw / 2, by + 72, '#ffb3a0', 'center', 5);
       this.text('Fassungen', bx + bw / 2, by + 86, '#8a8fa8', 'center', 5);
