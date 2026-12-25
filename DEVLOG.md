@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-25 – Day 14: loot rarity with colors and bonuses (part 1 of #31)
+
+- Next core issue: #31, loot rarity. Until now the material stood in for the rarity (iron white, silver blue, gold purple, diamond gold). Following the owner's clarification, rarity is now rolled on its own: an iron sword can be legendary, a gold sword can be common.
+- Every weapon and armor drop rolls a rarity: Gewöhnlich (white, no bonus), Selten (blue, one bonus), Episch (purple, two), Legendär (gold, three) and Mythisch (rainbow, four bonuses that are half again as strong). Weapons draw different bonuses from +15% damage, 12% faster attacks, +8% crit chance and 6% life steal (part of every hit heals the knight). Armor gets +25% armor per bonus.
+- Deeper floors and better sources roll better rarities (enemy < chest < treasure chest < boss). Mythic is true elite class: only bosses and treasure chests from floor 5 on, at most 1% per treasure item and 4% per boss item on deep floors, 0% everywhere else.
+- Look: loot on the floor glitters in its rarity color (mythic walks through the rainbow), legendary and mythic loot stands under a pulsing pillar of light and its drop flashes the screen in its color with the message "Legendäre Beute!" or "Mythische Beute!". In the backpack, rare and better items get an outline in their color (legendary and mythic pulse), the name in the tooltip, the hand label and the smith window use the rarity color, and the tooltip lists rarity, material and every bonus.
+- The storage sorts by rarity first, then material. Rarity and bonuses are saved with the game.
+- The rules live in the new `src/logic/rarity.ts` (chances, rolls, bonuses); `src/logic/loot.ts` rolls them, `src/logic/weapons.ts` applies them. New unit tests in `tests/rarity.test.ts`; the glitter test now expects the rolled rarity instead of the material. The metrics report shows the chance of each rarity per source and floor.
+- Still missing for #31: glitter trails behind mythic items in flight and unique effects for legendary items.
+- Checked in headless Chrome: beams, the flash, the outlines and the tooltips, no page errors.
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged (bonuses only come from loot). New section: e.g. chest on floor 1: 62% / 27% / 9% / 2% / 0%, boss on floor 10: 16.1% / 40% / 30% / 11.5% / 2.4%. JavaScript bundle 51.4 kB → 52.7 kB gzip.
+
 ## 2026-12-24 – Day 13n: enemies circle, keep their distance and dodge (part of #15)
 
 - `wichtig` issue #15 was still open with one missing piece: enemies that keep their distance, circle around the player and dodge.

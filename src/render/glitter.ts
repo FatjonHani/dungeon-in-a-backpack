@@ -1,12 +1,13 @@
-import { defOf, hasTier, type Item, type Tier } from '../logic/items';
+import { defOf, hasTier, type Item } from '../logic/items';
+import { RARITY_ORDER, type Rarity } from '../logic/rarity';
+
+export { RARITY_ORDER, type Rarity };
 
 /**
  * Magic glitter for loot: every chest, dropped item and checkpoint gives off small motes in its own
  * color that rise slowly and wobble like fireflies. Pure helpers, so the rules are testable.
  */
 
-export type Rarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
-export const RARITY_ORDER: Rarity[] = ['common', 'rare', 'epic', 'legendary', 'mythic'];
 
 /** Glow colors per rarity: bright core, main color, dim edge. Mythic cycles through the rainbow. */
 export const RARITY_GLOW: Record<Rarity, string[]> = {
@@ -16,9 +17,6 @@ export const RARITY_GLOW: Record<Rarity, string[]> = {
   legendary: ['#fff7d0', '#ffc83d', '#c47a12'],
   mythic: ['#ffffff', '#ff4d6a', '#ffd166', '#9bff5c', '#7ff3ff', '#c06bff'],
 };
-
-/** Until loot rarity (#31) is rolled, the material tier stands in for it. */
-export const TIER_RARITY: Record<Tier, Rarity> = { iron: 'common', silver: 'rare', gold: 'epic', diamond: 'legendary' };
 
 /** Gems and potions keep their own color, whatever their rarity. */
 const OWN_GLOW: Record<string, string[]> = {
@@ -49,7 +47,8 @@ export function itemGlow(item: Item): Glow {
   const own = OWN_GLOW[def.id];
   if (own) return { colors: own, rank: def.id === 'bigPotion' ? 1 : def.kind === 'gem' ? 1 : 0 };
   if (!hasTier(def)) return { colors: RARITY_GLOW.common, rank: 0 };
-  const rarity = TIER_RARITY[item.tier];
+  // the rarity rolled with the loot, not the material: an iron sword can glitter gold
+  const rarity = item.rarity ?? 'common';
   return { colors: RARITY_GLOW[rarity], rank: RARITY_ORDER.indexOf(rarity) };
 }
 

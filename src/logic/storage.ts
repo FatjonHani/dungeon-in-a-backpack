@@ -1,4 +1,5 @@
 import { defOf, TIER_ORDER, type Item } from './items';
+import { rarityRank } from './rarity';
 
 /**
  * Rules for long item lists (the storage chest and big loot piles): sorting and scrolling.
@@ -13,10 +14,13 @@ export function nextSortMode(mode: SortMode): SortMode {
   return SORT_MODES[(SORT_MODES.indexOf(mode) + 1) % SORT_MODES.length];
 }
 
-/** How rare an item is: its material or gem grade, a big potion counts a little more than a small one. */
+/**
+ * How rare an item is: first its loot rarity, then its material or gem grade; a big potion counts a
+ * little more than a small one.
+ */
 export function rarityScore(item: Item): number {
   const def = defOf(item);
-  return Math.max(0, TIER_ORDER.indexOf(item.tier)) * 10 + (def.id === 'bigPotion' ? 1 : 0) + (item.sockets?.length ?? 0) * 2;
+  return rarityRank(item.rarity) * 100 + Math.max(0, TIER_ORDER.indexOf(item.tier)) * 10 + (def.id === 'bigPotion' ? 1 : 0) + (item.sockets?.length ?? 0) * 2;
 }
 
 /** Weapons first, then armor, potions, gems and arrows. */

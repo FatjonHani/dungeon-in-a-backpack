@@ -1,3 +1,4 @@
+import type { Bonus, Rarity } from './rarity';
 import type { ShapeName } from './shapes';
 
 export type ItemKind = 'melee' | 'ranged' | 'magic' | 'armor' | 'potion' | 'gem' | 'ammo';
@@ -69,6 +70,9 @@ export type Item = {
   count: number;
   /** Gems the smith set into a weapon for good (at most two). */
   sockets?: Array<{ defId: string; tier: Tier }>;
+  /** Loot rarity of weapons and armor (#31); missing means common. */
+  rarity?: Rarity;
+  bonuses?: Bonus[];
 };
 
 let nextUid = 1;

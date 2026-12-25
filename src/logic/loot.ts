@@ -1,4 +1,5 @@
 import { createItem, ITEMS, hasTier, TIER_ORDER, type Item, type Tier } from './items';
+import { rollBonuses, rollRarity } from './rarity';
 import type { Rng } from './rng';
 
 /** 'treasure' is the chest hidden in a dead end: always two items, better materials and more gold. */
@@ -42,7 +43,13 @@ export function rollLoot(rng: Rng, floor: number, source: LootSource): Loot {
     const id = weighted(rng, WEIGHTS[source]);
     const def = ITEMS[id];
     const tier = hasTier(def) ? rollTier(rng, floor, source) : 'iron';
-    items.push(createItem(id, tier, def.stack ? rng.int(4, def.stack) : 1));
+    const item = createItem(id, tier, def.stack ? rng.int(4, def.stack) : 1);
+    if (hasTier(def)) {
+      item.rarity = rollRarity(rng, floor, source);
+      const bonuses = rollBonuses(rng, item.rarity, def);
+      if (bonuses.length) item.bonuses = bonuses;
+    }
+    items.push(item);
   }
   const gold = source === 'boss' ? rng.int(40, 60) : source === 'treasure' ? rng.int(18, 32) : source === 'chest' ? rng.int(8, 20) : rng.int(1, 6);
   const chestLike = source === 'chest' || source === 'treasure';
