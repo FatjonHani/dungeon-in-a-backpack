@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15b: a settings window
+
+- Owner request: settings where you can change things like the sound. Until now the only control was the N key, which stepped through full, half and no sound.
+- New window "Einstellungen", from the title menu (new last entry) or with Esc while exploring. Arrow keys or W/S pick a row, left and right (or A/D) change it, Enter flips a switch, Esc goes back.
+- Rows: Lautstärke (all sound), Musik and Effekte, each in steps of 10% as a glowing bar of ten segments; Bildschirmwackeln and Schadenszahlen as switches with a small lamp. Every change beeps once at the new volume and is saved in the browser, so it is still set next time. The volume of the old N key is taken over as the main volume, and N still works.
+- Sound: effects and ambience (fire, wind, lava) now run through their own volume, the music through another one, so both can be turned down separately.
+- The rules live in the new `src/logic/settings.ts` (rows, labels, steps, loading broken saves safely). New unit tests in `tests/settings.test.ts`; the title menu test now expects the new entry.
+- Checked in headless Chrome: title menu with and without a save, the window from the title and from the game, values saved, no page errors.
+
+Metrics: no warnings before and after. JavaScript bundle 53.9 kB → 55.2 kB gzip.
+
 ## 2026-12-26 – Day 15: unique effects and glitter trails (finishes #31)
 
 - No `wichtig` issue and no metric warnings, so the next core issue stays #31. Two pieces were missing: unique effects for legendary items and glitter trails behind mythic loot.

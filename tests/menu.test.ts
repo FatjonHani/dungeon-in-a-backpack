@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { MENU_LABELS, moveSelection, titleMenu } from '../src/logic/menu';
 
 describe('title menu', () => {
-  it('offers only a new game without a save', () => {
-    expect(titleMenu(false)).toEqual(['new']);
+  it('offers a new game and the settings without a save', () => {
+    expect(titleMenu(false)).toEqual(['new', 'settings']);
   });
 
   it('puts continue first when there is a save, so Enter does not start over by accident', () => {
-    expect(titleMenu(true)).toEqual(['continue', 'new']);
+    expect(titleMenu(true)).toEqual(['continue', 'new', 'settings']);
   });
 
   it('moves with the arrow keys and wraps around at both ends', () => {
@@ -21,5 +21,6 @@ describe('title menu', () => {
   it('labels every entry in German', () => {
     expect(MENU_LABELS.new).toBe('Neues Spiel');
     expect(MENU_LABELS.continue).toBe('Weiterspielen');
+    expect(MENU_LABELS.settings).toBe('Einstellungen');
   });
 });
