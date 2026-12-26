@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15c: the smith works with the storage and buys weapons
+
+- Owner request: upgrades at the smith should not need everything in the backpack, and the smith should buy weapons for gold.
+- Weapon choice: the smith now works on any weapon you own, from the backpack or from the storage chest. The left panel shows it with "In der Hand", "Im Rucksack" or "Aus dem Lager" and a counter, left and right switch between them (the weapon in your hand comes first).
+- Setting gems: instead of laying gems next to the weapon in the backpack, you pick one gem with left and right on the "Einsetzen" card, from the backpack or the storage ("(Lager)" in blue). One gem per Enter; gems whose element is already in the weapon are not offered.
+- Selling: new card "Verkaufen" with the price in green. The smith pays by material (Eisen 6, Silber 15, Gold 35, Diamant 70 gold) times rarity (×1, ×1.5, ×2.5, ×4, ×8) plus half of what set gems cost. Armor sells too. Epic and better items or items with set gems need a second Enter, so nothing precious is sold by accident. Coins jump out when you sell.
+- The rules live in the new `src/logic/smith.ts` (`smithWeapons`, `gemChoices`, `sellPrice`, `needsConfirm`). New unit tests in `tests/smith.test.ts`.
+- Checked in headless Chrome: a gold sword from the storage got a gem from the storage and was sold with the second Enter, no page errors.
+
+Metrics: no warnings before and after. JavaScript bundle 55.2 kB → 56.2 kB gzip.
+
 ## 2026-12-27 – Day 15b: a settings window
 
 - Owner request: settings where you can change things like the sound. Until now the only control was the N key, which stepped through full, half and no sound.

@@ -9,6 +9,7 @@ import { changeSetting, SETTING_LABELS, SETTING_ROWS, settingText, type SettingK
 import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
+import { gemChoices, needsConfirm, sellPrice, smithWeapons, type Owned } from '../logic/smith';
 import { SoundBoard } from './audio';
 import { battleLevel, fireLevel } from '../render/sound';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
@@ -131,6 +132,10 @@ export class Game {
   menuIndex = 0;
   /** Selected line in the smith window. */
   smithIndex = 0;
+  /** Which owned weapon and which gem the smith works with, and the item waiting for a second Enter to be sold. */
+  smithWeapon = 0;
+  smithGem = 0;
+  sellArmed: number | null = null;
   /** Screen pixels per game pixel; set by main.ts */
   pixelScale = 1;
 
@@ -1043,11 +1048,10 @@ export class Game {
       this.gateIndex = unlockedFloors(this.deepest).length - 1;
       this.scene = 'gate';
     } else if (prop.kind === 'npc' && prop.npc) {
-      if (prop.npc === 'smith') { this.smithIndex = 0; this.scene = 'smith'; return; }
+      if (prop.npc === 'smith') { this.openSmith(); return; }
       prop.line = ((prop.line ?? 0) + 1) % NPCS[prop.npc].lines.length;
     } else if (prop.kind === 'smith') {
-      this.smithIndex = 0;
-      this.scene = 'smith';
+      this.openSmith();
     } else if (prop.kind === 'portal') {
       this.stash = bankBackpack(this.stash, this.backpack.placements.map((pl) => pl.item));
       this.startRun();
@@ -2536,36 +2540,85 @@ export class Game {
   }
 
   /** The smith's offers right now: fuse gems, set the gems that touch the held weapon, leave. */
-  private smithOffers(): { fusion: ReturnType<typeof fuseGems>; weapon: Item | undefined; plan: ReturnType<typeof socketPlan> } {
-    const weapon = this.activeItem();
-    const bagItems = this.backpack.placements.map((pl) => pl.item);
-    return {
-      fusion: fuseGems([...bagItems, ...this.stash], this.player.gold),
-      weapon,
-      plan: weapon ? socketPlan(weapon, this.backpack.gemsFor(weapon.uid), this.player.gold) : { gems: [], cost: 0 },
-    };
+  private openSmith(): void {
+    this.smithIndex = 0;
+    this.smithWeapon = 0;
+    this.smithGem = 0;
+    this.sellArmed = null;
+    this.toast.life = 0;
+    this.scene = 'smith';
+  }
+
+  private bagItems(): Item[] {
+    return this.backpack.placements.map((pl) => pl.item);
+  }
+
+  /**
+   * The smith's offers right now: the chosen weapon (from the backpack or the storage), fusing gems,
+   * setting one chosen gem (from the backpack or the storage) and the price if you sell the weapon.
+   */
+  private smithOffers(): { weapons: Owned[]; owned: Owned | undefined; fusion: ReturnType<typeof fuseGems>; gems: Owned[]; gem: Owned | undefined; price: number } {
+    const bag = this.bagItems();
+    const weapons = smithWeapons(bag, this.stash, this.activeItem());
+    this.smithWeapon = weapons.length ? Math.min(this.smithWeapon, weapons.length - 1) : 0;
+    const owned = weapons[this.smithWeapon];
+    const gems = owned ? gemChoices(owned.item, bag, this.stash) : [];
+    this.smithGem = gems.length ? Math.min(this.smithGem, gems.length - 1) : 0;
+    return { weapons, owned, fusion: fuseGems([...bag, ...this.stash], this.player.gold), gems, gem: gems[this.smithGem], price: owned ? sellPrice(owned.item) : 0 };
+  }
+
+  /** Takes an item out of the backpack or the storage. */
+  private takeOwned(o: Owned): void {
+    if (o.from === 'bag') this.backpack.remove(o.item.uid);
+    else this.stash = this.stash.filter((it) => it !== o.item);
   }
 
   private updateSmith(): void {
+    const ROWS = 5;
     if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
-    if (this.input.wasPressed('arrowup', 'w')) { this.smithIndex = moveSelection(this.smithIndex, -1, 3); this.audio.play('menu'); }
-    if (this.input.wasPressed('arrowdown', 's')) { this.smithIndex = moveSelection(this.smithIndex, 1, 3); this.audio.play('menu'); }
+    const moved = this.input.wasPressed('arrowup', 'w') ? -1 : this.input.wasPressed('arrowdown', 's') ? 1 : 0;
+    if (moved) { this.smithIndex = moveSelection(this.smithIndex, moved, ROWS); this.sellArmed = null; this.audio.play('menu'); }
+    const { weapons, owned, fusion, gems, gem, price } = this.smithOffers();
+    // left and right pick the weapon (on the weapon, set and sell rows) or the gem (on the set row)
+    const side = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
+    if (side) {
+      if (this.smithIndex === 2 && gems.length > 1) this.smithGem = moveSelection(this.smithGem, side, gems.length);
+      else if (weapons.length > 1) { this.smithWeapon = moveSelection(this.smithWeapon, side, weapons.length); this.smithGem = 0; }
+      this.sellArmed = null;
+      this.audio.play('menu');
+    }
     if (!this.input.wasPressed('enter', ' ')) return;
-    const { fusion, weapon, plan } = this.smithOffers();
     const p = this.player;
-    if (this.smithIndex === 0) {
-      if (!fusion.made.length) { this.say(fuseGems([...this.backpack.placements.map((pl) => pl.item), ...this.stash], Infinity).made.length ? 'Zu wenig Gold' : 'Keine 3 gleichen Steine'); return; }
-      for (const gem of fusion.used) this.backpack.remove(gem.uid);
+    if (this.smithIndex === 0) { if (weapons.length > 1) { this.smithWeapon = moveSelection(this.smithWeapon, 1, weapons.length); this.audio.play('menu'); } return; }
+    if (this.smithIndex === 1) {
+      if (!fusion.made.length) { this.say(fuseGems([...this.bagItems(), ...this.stash], Infinity).made.length ? 'Zu wenig Gold' : 'Keine 3 gleichen Steine'); return; }
+      for (const g of fusion.used) this.backpack.remove(g.uid);
       this.stash = this.stash.filter((it) => !fusion.used.includes(it));
-      for (const gem of fusion.made) if (!this.backpack.autoPlace(gem)) this.stash.push(gem);
+      for (const g of fusion.made) if (!this.backpack.autoPlace(g)) this.stash.push(g);
       p.gold -= fusion.cost;
       this.say(`${fusion.made.length} Stein${fusion.made.length > 1 ? 'e' : ''} verschmolzen (-${fusion.cost} Gold)`);
-    } else if (this.smithIndex === 1) {
-      if (!weapon || !plan.gems.length) { this.say(weapon && socketPlan(weapon, this.backpack.gemsFor(weapon.uid), Infinity).gems.length ? 'Zu wenig Gold' : 'Steine an die Waffe in der Hand legen'); return; }
-      weapon.sockets = [...(weapon.sockets ?? []), ...plan.gems.map((g) => ({ defId: g.defId, tier: g.tier }))];
-      for (const gem of plan.gems) this.backpack.remove(gem.uid);
+    } else if (this.smithIndex === 2) {
+      if (!owned) { this.say('Keine Waffe da'); return; }
+      if ((owned.item.sockets?.length ?? 0) >= MAX_SOCKETS) { this.say('Beide Fassungen sind voll'); return; }
+      if (!gem) { this.say('Kein passender Stein (Rucksack oder Lager)'); return; }
+      const plan = socketPlan(owned.item, [gem.item], p.gold);
+      if (!plan.gems.length) { this.say('Zu wenig Gold'); return; }
+      owned.item.sockets = [...(owned.item.sockets ?? []), { defId: gem.item.defId, tier: gem.item.tier }];
+      this.takeOwned(gem);
       p.gold -= plan.cost;
-      this.say(`${plan.gems.length} Stein${plan.gems.length > 1 ? 'e' : ''} eingesetzt (-${plan.cost} Gold)`);
+      this.say(`${gemName(gem.item)} eingesetzt (-${plan.cost} Gold)`);
+    } else if (this.smithIndex === 3) {
+      if (!owned) { this.say('Nichts zu verkaufen'); return; }
+      if (needsConfirm(owned.item) && this.sellArmed !== owned.item.uid) { this.sellArmed = owned.item.uid; this.say('Nochmal Enter: wirklich verkaufen?'); return; }
+      this.takeOwned(owned);
+      p.gold += price;
+      this.sellArmed = null;
+      this.audio.play('coin');
+      this.say(`${itemLabel(owned.item)} verkauft (+${price} Gold)`);
+      for (let i = 0; i < Math.min(10, 3 + price / 10); i++) this.coins.push({ x: p.x, y: p.y - 14, vx: (Math.random() - 0.5) * 60, vy: -50 - Math.random() * 40, t: 0, value: 0 });
+      this.validateHands();
+      this.save();
+      return;
     } else { this.scene = 'explore'; return; }
     this.audio.play('upgrade');
     this.effects.glowBurst(p.x, p.y - 12, ['#fffbe0', '#ffd166', '#ff8a3d'], 18);
@@ -2581,11 +2634,10 @@ export class Game {
 
   private renderSmith(): void {
     const c = this.ctx;
-    const { fusion, weapon, plan } = this.smithOffers();
-    // the same offers without the gold limit: shows what is possible but too expensive
-    const bagItems = this.backpack.placements.map((pl) => pl.item);
-    const fusionAll = fuseGems([...bagItems, ...this.stash], Infinity);
-    const planAll = weapon ? socketPlan(weapon, this.backpack.gemsFor(weapon.uid), Infinity) : { gems: [], cost: 0 };
+    const { weapons, owned, fusion, gems, gem, price } = this.smithOffers();
+    // the same fusion without the gold limit: shows what is possible but too expensive
+    const fusionAll = fuseGems([...this.bagItems(), ...this.stash], Infinity);
+    const weapon = owned?.item;
     const x = 24, y = 24, w = W - 48, h = H - 48;
     c.fillStyle = 'rgba(8,6,16,0.94)'; c.fillRect(x, y, w, h);
     c.strokeStyle = '#ff9a4a'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
@@ -2593,64 +2645,83 @@ export class Game {
     this.pixels(anvilPixels(0.5 + 0.5 * Math.sin(this.time * 3)), x + 16, y + 17);
     this.text('SCHMIED', x + 30, y + 13, '#ffd166', 'left', 8);
     this.text(`${this.player.gold} Gold`, x + w - 8, y + 13, '#ffd166', 'right', 7);
+    const arrowGlyph = (ax: number, ay: number, dir: number, on: boolean) => {
+      c.fillStyle = on ? '#ffd166' : '#4c4568';
+      for (let k = 0; k < 4; k++) c.fillRect(ax + (dir > 0 ? 3 - k : k), ay - 4 + (3 - k), 1, 1 + 2 * k);
+    };
 
-    // left: the weapon in the hand with its two sockets
+    // left: the chosen weapon (backpack or storage) with its two sockets; left and right switch it
     const bx = x + 8, by = y + 22, bw = 112, bh = h - 42;
-    c.fillStyle = 'rgba(255,255,255,0.04)'; c.fillRect(bx, by, bw, bh);
-    c.strokeStyle = 'rgba(169,176,200,0.3)'; c.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-    this.text('IN DER HAND', bx + bw / 2, by + 10, '#8a8fa8', 'center', 5);
-    if (weapon && isWeapon(defOf(weapon))) {
-      this.drawIcon(weapon, bx + bw / 2 - 18, by + 16, 36, 36, 0);
-      this.text(itemLabel(weapon), bx + bw / 2, by + 62, this.rarityColor(weapon), 'center', 6);
+    const pick = this.smithIndex === 0;
+    c.fillStyle = pick ? 'rgba(255,154,74,0.1)' : 'rgba(255,255,255,0.04)'; c.fillRect(bx, by, bw, bh);
+    c.strokeStyle = pick ? '#ff9a4a' : 'rgba(169,176,200,0.3)'; c.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    if (weapon) {
+      const where = owned!.item === this.activeItem() ? 'IN DER HAND' : owned!.from === 'stash' ? 'AUS DEM LAGER' : 'IM RUCKSACK';
+      this.text(where, bx + bw / 2, by + 10, owned!.from === 'stash' ? '#7ff3ff' : '#8a8fa8', 'center', 5);
+      if (weapons.length > 1) {
+        this.text(`${this.smithWeapon + 1}/${weapons.length}`, bx + bw / 2, by + 19, '#6a7190', 'center', 5);
+        arrowGlyph(bx + 8, by + 38, -1, pick || this.smithIndex === 3);
+        arrowGlyph(bx + bw - 12, by + 38, 1, pick || this.smithIndex === 3);
+      }
+      this.drawIcon(weapon, bx + bw / 2 - 18, by + 20, 36, 36, 0);
+      this.text(itemLabel(weapon), bx + bw / 2, by + 64, this.rarityColor(weapon), 'center', 6);
       const profile = handProfile(this.backpack, weapon);
-      this.text(`Schaden ${profile.damage}`, bx + bw / 2, by + 72, '#ffb3a0', 'center', 5);
-      this.text('Fassungen', bx + bw / 2, by + 86, '#8a8fa8', 'center', 5);
+      this.text(`Schaden ${profile.damage}`, bx + bw / 2, by + 74, '#ffb3a0', 'center', 5);
+      this.text('Fassungen', bx + bw / 2, by + 88, '#8a8fa8', 'center', 5);
       for (let i = 0; i < MAX_SOCKETS; i++) {
-        const sx = bx + bw / 2 - 20 + i * 24, sy = by + 92;
+        const sx = bx + bw / 2 - 20 + i * 24, sy = by + 94;
         const sock = weapon.sockets?.[i];
         c.fillStyle = sock ? 'rgba(255,209,102,0.12)' : 'rgba(0,0,0,0.4)'; c.fillRect(sx, sy, 16, 16);
         c.strokeStyle = sock ? '#ffd166' : '#4c4568'; c.strokeRect(sx + 0.5, sy + 0.5, 15, 15);
         if (sock) this.gemIcon(sock, sx + 2, sy + 2);
       }
       if (profile.combo) this.text(`Kombo: ${profile.combo}`, bx + bw / 2, by + 122, '#ffd166', 'center', 5);
-    } else this.text('Nimm eine Waffe in die Hand', bx + bw / 2, by + 50, '#6a7190', 'center', 5);
+    } else this.text('Keine Waffe', bx + bw / 2, by + 50, '#6a7190', 'center', 5);
 
     // right: one card per offer, with pictures instead of long text
-    const cx = bx + bw + 8, cw = x + w - 8 - cx;
+    const cx = bx + bw + 8, cw = x + w - 8 - cx, ch = 28;
     const card = (i: number, title: string, draw: (top: number) => void) => {
-      const top = by + i * 38, on = i === this.smithIndex;
-      c.fillStyle = on ? 'rgba(255,154,74,0.14)' : 'rgba(255,255,255,0.03)'; c.fillRect(cx, top, cw, 34);
-      c.strokeStyle = on ? '#ff9a4a' : 'rgba(169,176,200,0.25)'; c.strokeRect(cx + 0.5, top + 0.5, cw - 1, 33);
+      const top = by + (i - 1) * (ch + 3), on = i === this.smithIndex;
+      c.fillStyle = on ? 'rgba(255,154,74,0.14)' : 'rgba(255,255,255,0.03)'; c.fillRect(cx, top, cw, ch);
+      c.strokeStyle = on ? '#ff9a4a' : 'rgba(169,176,200,0.25)'; c.strokeRect(cx + 0.5, top + 0.5, cw - 1, ch - 1);
       this.text(title, cx + 6, top + 10, on ? '#ffffff' : '#a9b0c8', 'left', 6);
       draw(top);
     };
-    const cost = (top: number, gold: number, ok: boolean) => this.text(`${gold} G`, cx + cw - 6, top + 10, ok ? '#ffd166' : '#ff4d6a', 'right', 6);
+    const cost = (top: number, text: string, color: string) => this.text(text, cx + cw - 6, top + 10, color, 'right', 6);
     // a small pixel arrow (the font has no arrow glyph)
     const arrow = (ax: number, ay: number) => { c.fillStyle = '#ff9a4a'; c.fillRect(ax, ay - 4, 7, 2); c.fillRect(ax + 5, ay - 6, 2, 6); c.fillRect(ax + 7, ay - 5, 1, 4); };
-    card(0, 'Verschmelzen', (top) => {
+    card(1, 'Verschmelzen', (top) => {
       const offer = fusion.made.length ? fusion : fusionAll;
-      if (!offer.made.length) { this.text('3 gleiche Steine = 1 besserer', cx + 6, top + 25, '#6a7190', 'left', 5); return; }
+      if (!offer.made.length) { this.text('3 gleiche Steine = 1 besserer', cx + 6, top + 22, '#6a7190', 'left', 5); return; }
       const result = offer.made[0];
       const source = { defId: result.defId, tier: TIER_ORDER[TIER_ORDER.indexOf(result.tier) - 1] };
-      for (let k = 0; k < 3; k++) this.gemIcon(source, cx + 6 + k * 13, top + 16);
-      arrow(cx + 46, top + 27);
-      this.gemIcon(result, cx + 60, top + 16, 14);
-      this.text(gemName(result), cx + 78, top + 26, '#e0a6ff', 'left', 5);
-      if (offer.made.length > 1) this.text(`+${offer.made.length - 1} mehr`, cx + cw - 6, top + 26, '#8a8fa8', 'right', 5);
-      cost(top, offer.cost, offer === fusion);
+      for (let k = 0; k < 3; k++) this.gemIcon(source, cx + 6 + k * 11, top + 14, 10);
+      arrow(cx + 40, top + 23);
+      this.gemIcon(result, cx + 52, top + 13, 12);
+      this.text(gemName(result), cx + 68, top + 22, '#e0a6ff', 'left', 5);
+      if (offer.made.length > 1) this.text(`+${offer.made.length - 1}`, cx + cw - 6, top + 22, '#8a8fa8', 'right', 5);
+      cost(top, `${offer.cost} G`, offer === fusion ? '#ffd166' : '#ff4d6a');
     });
-    card(1, 'Einsetzen', (top) => {
-      const offer = plan.gems.length ? plan : planAll;
+    card(2, 'Einsetzen', (top) => {
       const full = (weapon?.sockets?.length ?? 0) >= MAX_SOCKETS;
-      if (!offer.gems.length) { this.text(full ? 'Beide Fassungen sind voll' : 'Steine an die Waffe legen (Rucksack)', cx + 6, top + 25, '#6a7190', 'left', 5); return; }
-      offer.gems.forEach((g, k) => this.gemIcon(g, cx + 6 + k * 14, top + 16));
-      arrow(cx + 8 + offer.gems.length * 14, top + 27);
-      this.text('für immer in die Waffe', cx + 22 + offer.gems.length * 14, top + 26, '#e0a6ff', 'left', 5);
-      cost(top, offer.cost, offer === plan);
+      if (!weapon || full || !gem) { this.text(!weapon ? 'Keine Waffe' : full ? 'Beide Fassungen sind voll' : 'Kein passender Stein', cx + 6, top + 22, '#6a7190', 'left', 5); return; }
+      const on = this.smithIndex === 2;
+      if (gems.length > 1) { arrowGlyph(cx + 6, top + 19, -1, on); arrowGlyph(cx + 28, top + 19, 1, on); }
+      this.gemIcon(gem.item, cx + 13, top + 13, 12);
+      arrow(cx + 37, top + 23);
+      this.text(`${gemName(gem.item)}${gem.from === 'stash' ? ' (Lager)' : ''}`, cx + 49, top + 22, gem.from === 'stash' ? '#7ff3ff' : '#e0a6ff', 'left', 5);
+      const gold = socketPlan(weapon, [gem.item], Infinity).cost;
+      cost(top, `${gold} G`, gold <= this.player.gold ? '#ffd166' : '#ff4d6a');
     });
-    card(2, 'Gehen', () => undefined);
-    if (this.toast.life > 0) this.text(this.toast.text, cx + cw / 2, by + 3 * 38 + 10, '#ffd166', 'center', 5);
-    this.text('Pfeile wählen  Enter ausführen  Esc zurück', W / 2, y + h - 6, 'rgba(169,176,200,0.6)', 'center', 5);
+    card(3, 'Verkaufen', (top) => {
+      if (!weapon) { this.text('Nichts zu verkaufen', cx + 6, top + 22, '#6a7190', 'left', 5); return; }
+      const armed = this.sellArmed === weapon.uid;
+      this.text(armed ? 'Nochmal Enter zum Verkaufen' : `${itemLabel(weapon)} an den Schmied`, cx + 6, top + 22, armed ? '#ff4d6a' : '#a9b0c8', 'left', 5);
+      cost(top, `+${price} G`, '#9bff5c');
+    });
+    card(4, 'Gehen', () => undefined);
+    if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 14, '#ffd166', 'center', 5);
+    this.text('Pfeile wählen  Links/Rechts Waffe oder Stein  Enter ausführen', W / 2, y + h - 5, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   private renderDead(): void {
