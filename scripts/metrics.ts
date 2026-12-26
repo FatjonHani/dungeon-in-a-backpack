@@ -11,7 +11,7 @@ import { dodgeChance } from '../src/logic/ai';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { allRoomsReachable, generateDungeon } from '../src/logic/dungeon';
 import { createItem, isWeapon, ITEMS } from '../src/logic/items';
-import { RARITY_ORDER, rarityChances } from '../src/logic/rarity';
+import { RARITY_ORDER, rarityChances, stormChance, UNIQUE_ORDER, UNIQUES } from '../src/logic/rarity';
 import { createRng } from '../src/logic/rng';
 import { applyElements, handProfile, rollHit, statusDps } from '../src/logic/weapons';
 
@@ -121,6 +121,7 @@ const md = [
   '## Loot rarity (chance per weapon or armor drop: common / rare / epic / legendary / mythic)',
   '',
   ...(['enemy', 'chest', 'treasure', 'boss'] as const).map((source) => `- ${source}: ${[1, 5, 10, 20].map((f) => `floor ${f}: ${RARITY_ORDER.map((r) => `${+(rarityChances(f, source)[r] * 100).toFixed(1)}%`).join(' / ')}`).join(', ')}`),
+  `- Unique effects on legendary and mythic weapons: ${UNIQUE_ORDER.map((u) => `${UNIQUES[u].name} (${UNIQUES[u].element})`).join(', ')}; chain lightning chance of Sturmruf: ${stormChance('legendary') * 100}% / ${stormChance('mythic') * 100}%`,
   '',
   '## Bundle size',
   '',

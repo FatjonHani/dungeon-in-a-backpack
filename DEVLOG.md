@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-26 – Day 15: unique effects and glitter trails (finishes #31)
+
+- No `wichtig` issue and no metric warnings, so the next core issue stays #31. Two pieces were missing: unique effects for legendary items and glitter trails behind mythic loot.
+- Unique effects: every legendary and mythic weapon now carries one named power with an element built in, on top of its bonuses. Glutherz sets enemies on fire, Eisseele freezes them, Natternbiss poisons them and Sturmruf calls a chain lightning on 30% of direct hits (swings and arrows), whatever the weapon is. Mythic uniques are stronger: the element works like a cut gem instead of a rough one, and Sturmruf strikes on 45% of hits. A staff never gets the element it already has, and the unique element does not change what a staff shoots. The unique alone is no gem combo, so combos still need two gems.
+- Look: a weapon with a unique effect glows in the hand, motes in the color of its element (mythic in the rainbow) rise from the hand, and a swing leaves a glitter trail along the blade. Loot dropped by enemies now pops out in a small arc and spins once before it lands (never into a wall); legendary and mythic loot leaves a glitter trail in its color on the way. The tooltip shows the unique effect in its element color, and it is saved with the game.
+- The rules live in `src/logic/rarity.ts` (`UNIQUES`, `rollUnique`, `uniquePower`, `stormChance`), `src/logic/loot.ts` rolls them and `src/logic/weapons.ts` builds the element into the hand profile. The pure look helpers (`dropFlight`, `trailRate`, `uniqueGlow`) are in `src/render/glitter.ts`. New unit tests in `tests/unique.test.ts`. The metrics report lists the unique effects and the Sturmruf chance.
+- With this, everything #31 asked for is in the game.
+- Checked in headless Chrome: flying drops with trails, the glowing mythic sword and its swing trail, the tooltip, no page errors.
+
+Metrics: no warnings before and after. Weapon balance and dungeon numbers unchanged (uniques only come from loot). New line: unique effects Glutherz, Eisseele, Sturmruf, Natternbiss; Sturmruf 30% / 45%. JavaScript bundle 52.8 kB → 53.9 kB gzip.
+
 ## 2026-12-25 – Day 14: loot rarity with colors and bonuses (part 1 of #31)
 
 - Next core issue: #31, loot rarity. Until now the material stood in for the rarity (iron white, silver blue, gold purple, diamond gold). Following the owner's clarification, rarity is now rolled on its own: an iron sword can be legendary, a gold sword can be common.

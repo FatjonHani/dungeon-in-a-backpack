@@ -1,4 +1,4 @@
-import type { ItemDef } from './items';
+import type { Element, ItemDef } from './items';
 import type { Rng } from './rng';
 
 /**
@@ -83,6 +83,36 @@ export function rollBonuses(rng: Rng, rarity: Rarity, def: ItemDef): Bonus[] {
     picked.push({ kind, value: round(BONUS_VALUES[kind] * strength) });
   }
   return picked;
+}
+
+/**
+ * Unique effects (#31): every legendary and mythic weapon carries one named power with an element built
+ * in, on top of its bonuses. Mythic uniques are stronger (level 2 instead of 1, like a cut gem).
+ */
+export type Unique = 'inferno' | 'frost' | 'storm' | 'venom';
+export const UNIQUE_ORDER: Unique[] = ['inferno', 'frost', 'storm', 'venom'];
+export const UNIQUES: Record<Unique, { name: string; element: Element; text: string; color: string }> = {
+  inferno: { name: 'Glutherz', element: 'fire', text: 'Treffer setzen in Brand', color: '#ff8a3d' },
+  frost: { name: 'Eisseele', element: 'ice', text: 'Treffer lassen erstarren', color: '#7ff3ff' },
+  storm: { name: 'Sturmruf', element: 'shock', text: 'Treffer rufen Kettenblitze', color: '#fff36b' },
+  venom: { name: 'Natternbiss', element: 'poison', text: 'Treffer vergiften', color: '#9bff5c' },
+};
+/** Chance that a hit of a weapon with Sturmruf calls a chain lightning: 30%, mythic 45%. */
+export function stormChance(rarity: Rarity | undefined): number {
+  return rarity === 'mythic' ? 0.45 : 0.3;
+}
+
+/** Rolls the unique effect of a legendary or mythic weapon; never the element the weapon already has. */
+export function rollUnique(rng: Rng, rarity: Rarity, def: ItemDef): Unique | undefined {
+  if (rarityRank(rarity) < rarityRank('legendary')) return undefined;
+  if (def.kind !== 'melee' && def.kind !== 'ranged' && def.kind !== 'magic') return undefined;
+  const pool = UNIQUE_ORDER.filter((u) => UNIQUES[u].element !== def.element);
+  return pool[rng.int(0, pool.length - 1)];
+}
+
+/** Element level of a unique effect: 1 for legendary, 2 for mythic. */
+export function uniquePower(rarity: Rarity | undefined): number {
+  return rarity === 'mythic' ? 2 : 1;
 }
 
 /** Sum of all bonuses of one kind. */

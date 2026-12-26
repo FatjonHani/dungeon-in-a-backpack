@@ -1,4 +1,4 @@
-import type { Bonus, Rarity } from './rarity';
+import type { Bonus, Rarity, Unique } from './rarity';
 import type { ShapeName } from './shapes';
 
 export type ItemKind = 'melee' | 'ranged' | 'magic' | 'armor' | 'potion' | 'gem' | 'ammo';
@@ -73,6 +73,8 @@ export type Item = {
   /** Loot rarity of weapons and armor (#31); missing means common. */
   rarity?: Rarity;
   bonuses?: Bonus[];
+  /** Unique effect of legendary and mythic weapons. */
+  unique?: Unique;
 };
 
 let nextUid = 1;
