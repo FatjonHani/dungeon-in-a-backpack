@@ -1,5 +1,5 @@
 import { defOf, hasTier, type Item } from '../logic/items';
-import { RARITY_ORDER, type Rarity } from '../logic/rarity';
+import { RARITY_ORDER, UNIQUES, type Rarity } from '../logic/rarity';
 
 export { RARITY_ORDER, type Rarity };
 
@@ -95,6 +95,36 @@ export function moteColor(colors: string[], time: number, seed: number): string 
   if (colors.length <= 3) return colors[Math.min(1, colors.length - 1)];
   const rainbow = colors.length - 1;
   return colors[1 + (Math.floor(time * 3 + seed) % rainbow + rainbow) % rainbow];
+}
+
+/** Seconds a dropped item flies from the enemy to the floor. */
+export const DROP_FLIGHT = 0.55;
+
+/**
+ * Where a flying drop is: `k` is the eased way from start to landing spot (0 to 1), `z` the height above
+ * the floor in pixels (a parabola, highest halfway). After the flight it lies still: k = 1, z = 0.
+ */
+export function dropFlight(t: number, peak = 16): { k: number; z: number } {
+  if (t >= DROP_FLIGHT) return { k: 1, z: 0 };
+  const u = Math.max(0, t) / DROP_FLIGHT;
+  return { k: 1 - Math.pow(1 - u, 2), z: 4 * peak * u * (1 - u) };
+}
+
+/** Glitter trail motes per second behind flying loot and swung weapons: only legendary and mythic leave one. */
+export function trailRate(rank: number): number {
+  if (rank >= 4) return 60;
+  if (rank >= 3) return 36;
+  return 0;
+}
+
+/**
+ * Colors of the aura around a weapon with a unique effect: mythic stays rainbow, legendary mixes its
+ * gold with the color of its unique element. Null for weapons without a unique effect.
+ */
+export function uniqueGlow(item: Item): string[] | null {
+  if (!item.unique) return null;
+  if (item.rarity === 'mythic') return RARITY_GLOW.mythic;
+  return ['#ffffff', UNIQUES[item.unique].color, RARITY_GLOW.legendary[1]];
 }
 
 function clampRank(rank: number): number {

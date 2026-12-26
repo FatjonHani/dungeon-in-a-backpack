@@ -1,5 +1,5 @@
 import { createItem, ITEMS, hasTier, TIER_ORDER, type Item, type Tier } from './items';
-import { rollBonuses, rollRarity } from './rarity';
+import { rollBonuses, rollRarity, rollUnique } from './rarity';
 import type { Rng } from './rng';
 
 /** 'treasure' is the chest hidden in a dead end: always two items, better materials and more gold. */
@@ -48,6 +48,8 @@ export function rollLoot(rng: Rng, floor: number, source: LootSource): Loot {
       item.rarity = rollRarity(rng, floor, source);
       const bonuses = rollBonuses(rng, item.rarity, def);
       if (bonuses.length) item.bonuses = bonuses;
+      const unique = rollUnique(rng, item.rarity, def);
+      if (unique) item.unique = unique;
     }
     items.push(item);
   }

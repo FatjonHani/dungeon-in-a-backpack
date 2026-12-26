@@ -2,7 +2,7 @@ import { Backpack } from './backpack';
 import { defOf, TIER_ORDER, TIERS, type Element, type Item, type Tier } from './items';
 import type { Rng } from './rng';
 import { comboFor, elementPower } from './gems';
-import { bonusTotal } from './rarity';
+import { bonusTotal, UNIQUES, uniquePower, type Unique } from './rarity';
 
 /** How an item behaves when you use it from your hand. */
 export type Style = 'swing' | 'thrust' | 'shoot' | 'cast' | 'block' | 'drink' | 'none';
@@ -28,6 +28,10 @@ export type HandProfile = {
   combo?: string;
   /** share of the damage dealt that heals the player (rarity bonus) */
   lifesteal?: number;
+  /** unique effect of a legendary or mythic weapon */
+  unique?: Unique;
+  /** 1 for legendary, 2 for mythic */
+  uniqueLevel?: number;
 };
 
 const FISTS: HandProfile = { style: 'swing', damage: 2, cooldown: 0.45, reach: 14, arc: 90, knockback: 40, projectileSpeed: 0, elements: [], critChance: 0.05, pierce: 0 };
@@ -57,13 +61,20 @@ export function handProfile(backpack: Backpack, item: Item | undefined): HandPro
   const gemElements = Object.keys(power) as Element[];
   const elements = [...gemElements];
   if (def.element && !elements.includes(def.element)) elements.push(def.element);
+  // the unique effect of legendary and mythic weapons brings its own element (stronger when mythic)
+  const unique = item.unique && def.kind !== 'armor' ? item.unique : undefined;
+  if (unique) {
+    const el = UNIQUES[unique].element;
+    if (!elements.includes(el)) elements.push(el);
+    if (el !== 'shock') power[el] = Math.max(power[el] ?? 0, uniquePower(item.rarity));
+  }
   // rarity bonuses: more damage, faster attacks, more crits, life steal
   const bonus = (kind: 'damage' | 'speed' | 'crit' | 'lifesteal') => bonusTotal(item.bonuses, kind);
   const critChance = round2(0.05 + 0.12 * (power.crit ?? 0) + bonus('crit'));
   const combo = comboFor(gemElements);
   const damage = Math.round((def.damage ?? 0) * multiplier * (1 + (combo?.damage ?? 0)) * (1 + bonus('damage')));
   const lifesteal = bonus('lifesteal');
-  const extra = { power, combo: combo?.name, ...(lifesteal ? { lifesteal } : {}) };
+  const extra = { power, combo: combo?.name, ...(lifesteal ? { lifesteal } : {}), ...(unique ? { unique, uniqueLevel: uniquePower(item.rarity) } : {}) };
   const faster = (cooldown: number) => round2(cooldown * (1 - bonus('speed')));
   if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], cooldown: faster(MELEE[def.id].cooldown ?? FISTS.cooldown), damage, elements, critChance, ...extra };
   if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, ...RANGED[def.id], cooldown: faster(def.cooldown ?? 0.6), elements, critChance, ...extra };

@@ -26,8 +26,8 @@ import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
 import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
 import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
-import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, type Glow } from '../render/glitter';
-import { BONUS_TEXT, RARITIES, rarityRank } from '../logic/rarity';
+import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, DROP_FLIGHT, dropFlight, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, trailRate, uniqueGlow, type Glow } from '../render/glitter';
+import { BONUS_TEXT, RARITIES, rarityRank, stormChance, UNIQUES } from '../logic/rarity';
 
 export const W = 384;
 export const H = 216;
@@ -45,7 +45,8 @@ type Enemy = {
 };
 type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
-type Drop = { x: number; y: number; items: Item[]; t: number };
+/** Loot on the floor; `sx`/`sy` is where it flew from (it lands at x/y after DROP_FLIGHT seconds). */
+type Drop = { x: number; y: number; items: Item[]; t: number; sx?: number; sy?: number };
 type Coin = { x: number; y: number; vx: number; vy: number; t: number; value: number };
 /** A backpack upgrade that pops out of a chest or boss, hovers for a moment and then flies to the player. */
 type Upgrade = { x: number; y: number; vx: number; vy: number; z: number; vz: number; t: number; steps: number };
@@ -235,6 +236,7 @@ export class Game {
     if (it.sockets) item.sockets = it.sockets.map((sk) => ({ ...sk }));
     if (it.rarity) item.rarity = it.rarity;
     if (it.bonuses) item.bonuses = it.bonuses.map((b) => ({ ...b }));
+    if (it.unique && UNIQUES[it.unique]) item.unique = it.unique;
     return item;
   }
 
@@ -430,7 +432,10 @@ export class Game {
       return;
     }
     if (profile.style === 'shoot' && !takeArrow(this.backpack)) { this.say('Keine Pfeile!'); this.useCd = 0.6; return; }
-    const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : profile.elements.includes('shock') ? 'shock' : profile.elements.includes('ice') ? 'ice' : profile.elements.includes('fire') ? 'fire' : 'magic';
+    // the element of a unique effect does not change what a staff shoots
+    const uniqueEl = profile.unique ? UNIQUES[profile.unique].element : undefined;
+    const own = profile.elements.filter((el) => el !== uniqueEl);
+    const kind: Shot['kind'] = profile.style === 'shoot' ? 'arrow' : own.includes('shock') ? 'shock' : own.includes('ice') ? 'ice' : own.includes('fire') ? 'fire' : 'magic';
     const ox = p.x + Math.cos(p.aim) * 10, oy = p.y - 10 + Math.sin(p.aim) * 10;
     if (!this.clearLine(p.x, p.y - 2, ox, oy + 4)) { this.effects.emit(ox, oy, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 }); return; }
     this.shots.push({ x: ox, y: oy, vx: Math.cos(p.aim) * profile.projectileSpeed, vy: Math.sin(p.aim) * profile.projectileSpeed, life: 1.6, kind, profile, hit: new Set() });
@@ -459,7 +464,7 @@ export class Game {
       if (s.t < s.dur * 0.25) continue;
       for (const e of this.enemies) {
         if (!e.alive || s.hit.has(e.id)) continue;
-        if (meleeHits(p.x, p.y - 8, s.angle, s.profile, e.x, e.y - 6, e.def.radius) && this.clearLine(p.x, p.y - 4, e.x, e.y - 4)) { s.hit.add(e.id); this.hitEnemy(e, s.profile, s.angle); }
+        if (meleeHits(p.x, p.y - 8, s.angle, s.profile, e.x, e.y - 6, e.def.radius) && this.clearLine(p.x, p.y - 4, e.x, e.y - 4)) { s.hit.add(e.id); this.hitEnemy(e, s.profile, s.angle); this.stormChain(e, s.profile); }
       }
     }
     this.swings = this.swings.filter((s) => s.t < s.dur);
@@ -487,6 +492,7 @@ export class Game {
           s.hit.add(e.id);
           this.hitEnemy(e, profile, Math.atan2(s.vy, s.vx));
           if (s.kind === 'shock') this.chainLightning(e, s.profile);
+          else this.stormChain(e, s.profile);
           if (pierceProfile(s.profile, s.hit.size)) {
             // the arrow flies on through the enemy with a burst of splinters
             this.effects.emit(e.x, e.y - 8, 10, { colors: ['#ffffff', '#fff3b0', '#ffd166'], speed: 60, max: 0.3 });
@@ -510,6 +516,13 @@ export class Game {
   /** Room for a whole body (8 pixels wide) to walk straight from one point to the other. */
   private clearPath(x1: number, y1: number, x2: number, y2: number): boolean {
     return [-4, 4].every((ox) => [-4, 0].every((oy) => this.clearLine(x1 + ox, y1 + oy, x2 + ox, y2 + oy)));
+  }
+
+  /** Sturmruf (unique effect): a direct hit sometimes calls a chain lightning, whatever the weapon. */
+  private stormChain(e: Enemy, profile: HandProfile): void {
+    if (profile.unique !== 'storm' || !this.rng.chance(stormChance(profile.uniqueLevel === 2 ? 'mythic' : 'legendary'))) return;
+    this.audio.play('zap', 0.7);
+    this.chainLightning(e, profile);
   }
 
   /** A lightning hit jumps on to the nearest enemies with weaker bolts. */
@@ -560,7 +573,13 @@ export class Game {
     const near = (x: number, y: number) => Math.abs(x - p.x) < W * 0.6 && Math.abs(y - p.y) < H * 0.6;
     for (const dr of this.drops) {
       const glow = bestGlow(dr.items);
-      if (glow && near(dr.x, dr.y)) this.emitGlitter(dr.x, dr.y - 6, glow, dt, 6);
+      const flying = dr.t < DROP_FLIGHT;
+      dr.t += dt;
+      if (!glow || !near(dr.x, dr.y)) continue;
+      const pos = this.dropPos(dr);
+      // legendary and mythic loot leaves a glitter trail while it flies
+      if (flying) this.emitTrail(pos.x, pos.y - 6, glow.colors, trailRate(glow.rank), dt);
+      else this.emitGlitter(dr.x, dr.y - 6, glow, dt, 6);
     }
     for (const pr of this.props) {
       if (!near(pr.x, pr.y)) continue;
@@ -603,6 +622,23 @@ export class Game {
     return BIOME_LOOKS[this.dungeon.biome];
   }
 
+  /** Glitter trail: short-lived motes that hang in the air where something precious passed. */
+  private emitTrail(x: number, y: number, colors: string[], rate: number, dt: number): void {
+    let n = rate * dt;
+    while (n > 0) {
+      if (n < 1 && Math.random() > n) break;
+      this.effects.mote(x + (Math.random() - 0.5) * 4, y + (Math.random() - 0.5) * 4, colors, 1, true, 3, 0.5 + Math.random() * 0.4);
+      n -= 1;
+    }
+  }
+
+  /** Where a drop is drawn: on its way from the enemy to the floor, then where it landed. */
+  private dropPos(dr: Drop): { x: number; y: number; z: number } {
+    if (dr.sx === undefined || dr.sy === undefined) return { x: dr.x, y: dr.y, z: 0 };
+    const f = dropFlight(dr.t);
+    return { x: dr.sx + (dr.x - dr.sx) * f.k, y: dr.sy + (dr.y - dr.sy) * f.k, z: f.z };
+  }
+
   private emitGlitter(x: number, y: number, glow: Glow, dt: number, spread: number): void {
     if (Math.random() > dt * glitterRate(glow.rank)) return;
     this.effects.mote(x + (Math.random() - 0.5) * spread * 2, y + (Math.random() - 0.5) * 4, glow.colors, glitterBrightness(glow.rank), glow.rank >= 2);
@@ -618,7 +654,11 @@ export class Game {
     for (let i = 0; i < Math.min(12, loot.gold); i++) this.coins.push({ x: e.x, y: e.y - 6, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 50, t: 0, value: 0 });
     if (this.coins.length) this.coins[this.coins.length - 1].value = loot.gold;
     if (loot.items.length) {
-      this.drops.push({ x: e.x, y: e.y, items: loot.items, t: 0 });
+      // the loot pops out of the enemy and lands a little away from it (never inside a wall)
+      const a = Math.random() * Math.PI * 2, d = 10 + Math.random() * 8;
+      const tx = e.x + Math.cos(a) * d, ty = e.y + Math.sin(a) * d * 0.7;
+      const land = this.clearLine(e.x, e.y, tx, ty) ? { x: tx, y: ty } : { x: e.x, y: e.y };
+      this.drops.push({ ...land, items: loot.items, t: 0, sx: e.x, sy: e.y });
       this.effects.glowBurst(e.x, e.y - 6, bestGlow(loot.items)!.colors, 12);
       this.announceLoot(loot.items, e.x, e.y - 6);
     }
@@ -1397,6 +1437,27 @@ export class Game {
     else drawSpriteTinted(this.ctx, name, x, y, TIERS[item.tier].color, tint, 0, false, scale, rotation);
   }
 
+  /**
+   * Weapons with a unique effect glow in the hand: motes in the color of their element (mythic in the
+   * rainbow) rise from the hand, and a swing leaves a glitter trail along the blade.
+   */
+  private uniqueAura(item: Item): void {
+    const colors = uniqueGlow(item);
+    if (!colors) return;
+    const p = this.player;
+    const hx = p.x + Math.cos(p.aim) * 8, hy = p.y - 10 + Math.sin(p.aim) * 6;
+    const dt = 1 / 60;
+    if (Math.random() < dt * (item.rarity === 'mythic' ? 9 : 6)) this.effects.mote(hx + (Math.random() - 0.5) * 10, hy + (Math.random() - 0.5) * 6, colors, 1, true, 10, 1.1);
+    const swing = this.swings[0];
+    if (!swing || swing.profile.style !== 'swing') return;
+    const k = Math.min(1, swing.t / swing.dur);
+    const half = (swing.profile.arc * Math.PI) / 360;
+    const dir = Math.cos(swing.angle) >= 0 ? 1 : -1;
+    const angle = swing.angle - half * dir + 2 * half * dir * (1 - Math.pow(1 - k, 3));
+    const r = swing.profile.reach - 2;
+    this.emitTrail(p.x + Math.cos(angle) * r, p.y - 8 + Math.sin(angle) * r, colors, trailRate(rarityRank(item.rarity)), dt);
+  }
+
   /** Draws the selected hotbar item in the player's hand. */
   private drawHands(x: number, y: number): void {
     const c = this.ctx;
@@ -1408,6 +1469,7 @@ export class Game {
     const color = TIERS[item.tier].color;
     const name = art(def.sprite);
     const px = x, py = y - 8;
+    this.uniqueAura(item);
     if (def.id === 'shield') {
       const d = p.blocking ? 7 : 3;
       this.drawGear(item, name, px + Math.cos(p.aim) * d, py + 6 + Math.sin(p.aim) * d * 0.6, tint);
@@ -1585,15 +1647,20 @@ export class Game {
   }
 
   private drawDrop(dr: Drop, x: number, y: number): void {
-    const bob = Math.sin(this.time * 4 + dr.x) * 1.5;
+    const pos = this.dropPos(dr);
+    x += pos.x - dr.x; y += pos.y - dr.y;
+    const flying = pos.z > 0;
+    const bob = flying ? 0 : Math.sin(this.time * 4 + dr.x) * 1.5;
     const best = [...dr.items].sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity) || tierRank(b) - tierRank(a))[0];
     if (!best) return;
-    if (rarityRank(best.rarity) >= 3) this.drawLootBeam(this.rarityColor(best), x, y);
+    if (!flying && rarityRank(best.rarity) >= 3) this.drawLootBeam(this.rarityColor(best), x, y);
     const name = art(defOf(best).sprite);
     const size = spriteSize(name);
     const scale = Math.min(1, 14 / Math.max(size.w, size.h));
-    this.shadow(x, y + 1, 12, 2 + bob);
-    this.drawGear(best, name, x, y - 2 + bob, best.tier === 'iron' ? 0 : 0.4, scale);
+    this.shadow(x, y + 1, 12, 2 + bob + pos.z);
+    // a flying item spins once on its way down
+    const spin = flying ? (1 - dr.t / DROP_FLIGHT) * Math.PI * 2 : 0;
+    this.drawGear(best, name, x, y - 2 + bob - pos.z, best.tier === 'iron' ? 0 : 0.4, scale, spin);
   }
 
   /** A pillar of light above legendary and mythic loot, so it can be seen across the room. */
@@ -2159,6 +2226,7 @@ export class Game {
     const lines: Array<[string, string]> = [[itemLabel(item), this.rarityColor(item)]];
     if (hasTier(def)) lines.push([`${RARITIES[item.rarity ?? 'common'].name}  ${TIERS[item.tier].name}`, this.rarityColor(item)]);
     for (const b of item.bonuses ?? []) lines.push([BONUS_TEXT[b.kind](b.value), '#b8f0ff']);
+    if (item.unique) lines.push([`${UNIQUES[item.unique].name}: ${UNIQUES[item.unique].text}${item.rarity === 'mythic' ? ' (stark)' : ''}`, UNIQUES[item.unique].color]);
     const profile = handProfile(this.backpack, item);
     if (def.damage) lines.push([`Schaden ${profile.damage}  alle ${profile.cooldown}s`, '#ffb3a0']);
     if (profile.style === 'swing' || profile.style === 'thrust') lines.push([`Reichweite ${profile.reach}  Rückstoß ${profile.knockback}`, '#c9cfdd']);
