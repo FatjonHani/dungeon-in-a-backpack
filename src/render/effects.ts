@@ -56,7 +56,11 @@ export class Effects {
     this.texts.push({ x, y, text, color, life: 1 });
   }
 
+  /** Screen shake can be turned off in the settings. */
+  shakeEnabled = true;
+
   addShake(amount: number): void {
+    if (!this.shakeEnabled) return;
     this.shake = Math.min(6, this.shake + amount);
   }
 

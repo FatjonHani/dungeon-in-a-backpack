@@ -97,6 +97,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/ai.ts` | Enemy path finding (flow field) and packs |
 | `src/logic/map.ts` | Map: fog of war, which markers show, map scale, icon pixels |
 | `src/logic/menu.ts` | Title menu entries and arrow key selection |
+| `src/logic/settings.ts` | Settings: volumes (all, music, effects), screen shake, damage numbers, loading saved settings |
 | `src/logic/run.ts` | The run loop: storage only at home, campfires, what death costs, the portal home |
 | `src/logic/rarity.ts` | Loot rarity: chances per floor and source, bonuses (damage, speed, crit, life steal, armor), unique effects of legendary and mythic weapons |
 | `src/logic/loot.ts` | What chests, treasure chests, enemies and bosses drop |

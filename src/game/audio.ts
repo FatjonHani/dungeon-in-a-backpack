@@ -1,6 +1,8 @@
+import { DEFAULT_SETTINGS, parseSettings, type Settings } from '../logic/settings';
 import { BASS, BELLS, DRUMS, MIN_GAP, nextVolume, noteHz, pitchVariation, SOUNDS, STABS, stepSeconds, TRACKS, type Layer, type SoundId, type Track } from '../render/sound';
 
 const VOLUME_KEY = 'dungeon-in-a-backpack-volume';
+const SETTINGS_KEY = 'dungeon-in-a-backpack-settings';
 
 /**
  * Plays the sound recipes with the Web Audio API. The browser only allows audio after the first
@@ -11,6 +13,8 @@ export class SoundBoard {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  /** Sound effects and ambience (fire, wind, lava) go through this gain. */
+  private sfxGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private last = new Map<SoundId, number>();
   private track: Track = 'title';
@@ -24,10 +28,31 @@ export class SoundBoard {
   private rumble: GainNode | null = null;
   private fire = 0;
   private nextCrackle = 0;
-  volume = 1;
+  settings: Settings = { ...DEFAULT_SETTINGS };
 
   constructor() {
-    try { const v = Number(localStorage.getItem(VOLUME_KEY)); if (localStorage.getItem(VOLUME_KEY) !== null && !Number.isNaN(v)) this.volume = v; } catch { /* storage may be unavailable */ }
+    try {
+      const old = localStorage.getItem(VOLUME_KEY);
+      const saved = localStorage.getItem(SETTINGS_KEY);
+      this.settings = parseSettings(saved ? JSON.parse(saved) : null, old !== null ? Number(old) : undefined);
+    } catch { /* storage may be unavailable or broken */ }
+  }
+
+  /** The main volume (all sound). */
+  get volume(): number {
+    return this.settings.master;
+  }
+
+  /** Applies and saves new settings; the volumes glide over so nothing clicks. */
+  apply(settings: Settings): void {
+    this.settings = { ...settings };
+    if (this.ctx && this.master && this.musicGain && this.sfxGain) {
+      const t = this.ctx.currentTime;
+      this.master.gain.setTargetAtTime(this.settings.master * 0.6, t, 0.02);
+      this.musicGain.gain.setTargetAtTime(this.settings.music * 0.18, t, 0.02);
+      this.sfxGain.gain.setTargetAtTime(this.settings.effects, t, 0.02);
+    }
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)); } catch { /* storage may be unavailable */ }
   }
 
   /** Call on the first user input. */
@@ -41,8 +66,11 @@ export class SoundBoard {
       this.master.gain.value = this.volume * 0.6;
       this.master.connect(this.ctx.destination);
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.18;
+      this.musicGain.gain.value = 0.18 * this.settings.music;
       this.musicGain.connect(this.master);
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.settings.effects;
+      this.sfxGain.connect(this.master);
       const len = Math.floor(this.ctx.sampleRate * 0.5);
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
@@ -54,21 +82,19 @@ export class SoundBoard {
 
   /** N steps through full, half and no volume. Returns the new volume. */
   toggleVolume(): number {
-    this.volume = nextVolume(this.volume);
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.volume * 0.6, this.ctx.currentTime, 0.02);
-    try { localStorage.setItem(VOLUME_KEY, String(this.volume)); } catch { /* storage may be unavailable */ }
+    this.apply({ ...this.settings, master: nextVolume(this.settings.master) });
     return this.volume;
   }
 
   play(id: SoundId, volume = 1): void {
     const ctx = this.ctx;
-    if (!ctx || !this.master || this.volume === 0) return;
+    if (!ctx || !this.sfxGain || this.volume === 0 || this.settings.effects === 0) return;
     const now = ctx.currentTime;
     const gap = MIN_GAP[id] ?? 0.02;
     if (now - (this.last.get(id) ?? -1) < gap) return;
     this.last.set(id, now);
     const pitch = pitchVariation(Math.random());
-    try { for (const layer of SOUNDS[id]) this.layer(layer, now, pitch, volume, this.master); } catch { /* ignore */ }
+    try { for (const layer of SOUNDS[id]) this.layer(layer, now, pitch, volume, this.sfxGain); } catch { /* ignore */ }
   }
 
   private layer(l: Layer, now: number, pitch: number, volume: number, out: AudioNode): void {
@@ -126,13 +152,13 @@ export class SoundBoard {
     const windSrc = ctx.createBufferSource(); windSrc.buffer = this.noise; windSrc.loop = true;
     const windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 700; windFilter.Q.value = 9;
     const windGain = ctx.createGain(); windGain.gain.value = 0;
-    windSrc.connect(windFilter); windFilter.connect(windGain); windGain.connect(this.master!); windSrc.start();
+    windSrc.connect(windFilter); windFilter.connect(windGain); windGain.connect(this.sfxGain!); windSrc.start();
     this.wind = { gain: windGain, filter: windFilter };
     // lava: a deep rumble
     const rumbleSrc = ctx.createBufferSource(); rumbleSrc.buffer = this.noise; rumbleSrc.loop = true; rumbleSrc.playbackRate.value = 0.5;
     const rumbleFilter = ctx.createBiquadFilter(); rumbleFilter.type = 'lowpass'; rumbleFilter.frequency.value = 110;
     this.rumble = ctx.createGain(); this.rumble.gain.value = 0;
-    rumbleSrc.connect(rumbleFilter); rumbleFilter.connect(this.rumble); this.rumble.connect(this.master!); rumbleSrc.start();
+    rumbleSrc.connect(rumbleFilter); rumbleFilter.connect(this.rumble); this.rumble.connect(this.sfxGain!); rumbleSrc.start();
   }
 
   /** Chooses the music for the title screen or a biome. */
@@ -165,7 +191,7 @@ export class SoundBoard {
     const now = ctx.currentTime;
     // fire: short random pops, more and louder the closer the flames
     if (this.fire > 0.02 && now >= this.nextCrackle) {
-      try { this.layer({ wave: 'noise', from: 2500 + Math.random() * 3000, to: 1800, duration: 0.008 + Math.random() * 0.02, volume: 0.05 + 0.2 * this.fire * Math.random() }, now, 1, 1, this.master!); } catch { /* ignore */ }
+      try { this.layer({ wave: 'noise', from: 2500 + Math.random() * 3000, to: 1800, duration: 0.008 + Math.random() * 0.02, volume: 0.05 + 0.2 * this.fire * Math.random() }, now, 1, 1, this.sfxGain!); } catch { /* ignore */ }
       this.nextCrackle = now + 0.02 + Math.random() * (0.25 / (0.3 + this.fire));
     }
     const tr = TRACKS[this.track];

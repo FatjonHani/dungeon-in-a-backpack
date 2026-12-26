@@ -5,6 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIE
 import { rollLoot, type LootSource } from '../logic/loot';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
+import { changeSetting, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
 import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
@@ -33,7 +34,7 @@ export const W = 384;
 export const H = 216;
 const T = 16;
 
-type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'gate';
+type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'gate' | 'settings';
 type EnemyState = 'idle' | 'chase' | 'windup' | 'attack' | 'recover';
 type Enemy = {
   id: number; def: EnemyDef; x: number; y: number; room: number; alive: boolean;
@@ -84,6 +85,9 @@ export class Game {
   deepest = 0;
   /** Selected floor in the gate menu. */
   gateIndex = 0;
+  /** Selected row of the settings window and the scene it goes back to. */
+  settingsIndex = 0;
+  settingsFrom: 'title' | 'explore' = 'title';
   /** Steps from every tile to the player, rebuilt when the player enters another tile. */
   private flow: Int16Array | null = null;
   private flowAt = -1;
@@ -132,6 +136,7 @@ export class Game {
 
   constructor(private ctx: CanvasRenderingContext2D, private input: Input) {
     try { this.hasSave = !!localStorage.getItem(SAVE_KEY); } catch { this.hasSave = false; }
+    this.effects.shakeEnabled = this.audio.settings.shake;
   }
 
   // ---------------------------------------------------------------- setup
@@ -289,6 +294,7 @@ export class Game {
       case 'dead': if (this.input.wasPressed('enter', ' ')) this.respawn(); break;
       case 'smith': this.updateSmith(); break;
       case 'gate': this.updateGate(); break;
+      case 'settings': this.updateSettings(); break;
     }
     this.input.endFrame();
   }
@@ -300,14 +306,19 @@ export class Game {
     c.fillStyle = '#05040a';
     c.fillRect(0, 0, W, H);
     c.canvas.style.cursor = this.scene === 'explore' ? 'none' : 'default';
-    if (this.scene === 'title') return this.renderTitle();
+    if (this.scene === 'title' || (this.scene === 'settings' && this.settingsFrom === 'title')) {
+      this.renderTitle();
+      if (this.scene === 'settings') this.renderSettings();
+      return;
+    }
     this.renderWorld();
     if (this.scene === 'inventory') this.renderInventory();
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
     if (this.scene === 'smith') this.renderSmith();
     if (this.scene === 'gate') this.renderGate();
-    if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate') this.renderToast();
+    if (this.scene === 'settings') this.renderSettings();
+    if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate' && this.scene !== 'settings') this.renderToast();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
     if (this.lootFlash.t > 0) {
       c.globalAlpha = Math.min(1, this.lootFlash.t / 0.45) * 0.45;
@@ -325,6 +336,80 @@ export class Game {
     const choice = this.input.wasPressed('enter', ' ') ? menu[this.menuIndex] : this.hasSave && this.input.wasPressed('c') ? 'continue' : this.input.wasPressed('n') ? 'new' : null;
     if (choice === 'continue' && !this.load()) this.newGame();
     else if (choice === 'new') this.newGame();
+    else if (choice === 'settings') this.openSettings('title');
+  }
+
+  // ---------------------------------------------------------------- settings
+  private openSettings(from: 'title' | 'explore'): void {
+    this.settingsFrom = from;
+    this.settingsIndex = 0;
+    this.scene = 'settings';
+    this.audio.play('menu');
+  }
+
+  /** Up and down pick a row, left and right change it, Enter flips a switch or leaves, Esc leaves. */
+  private updateSettings(): void {
+    const row = SETTING_ROWS[this.settingsIndex];
+    const leave = () => { this.scene = this.settingsFrom; this.audio.play('menu'); };
+    if (this.input.wasPressed('escape')) return leave();
+    if (this.input.wasPressed('arrowup', 'w')) { this.settingsIndex = moveSelection(this.settingsIndex, -1, SETTING_ROWS.length); this.audio.play('menu'); }
+    if (this.input.wasPressed('arrowdown', 's')) { this.settingsIndex = moveSelection(this.settingsIndex, 1, SETTING_ROWS.length); this.audio.play('menu'); }
+    if (row === 'back') { if (this.input.wasPressed('enter', ' ')) leave(); return; }
+    const delta = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
+    const flip = typeof this.audio.settings[row] === 'boolean' && this.input.wasPressed('enter', ' ');
+    if (!delta && !flip) return;
+    this.applySettings(changeSetting(this.audio.settings, row, delta || 1));
+    // a short beep at the new volume, so you hear what you set
+    this.audio.play(row === 'music' ? 'menu' : 'coin');
+  }
+
+  private applySettings(settings: typeof this.audio.settings): void {
+    this.audio.apply(settings);
+    this.effects.shakeEnabled = settings.shake;
+  }
+
+  private renderSettings(): void {
+    const c = this.ctx;
+    const x = 92, y = 34, w = W - 184, h = H - 68;
+    c.fillStyle = 'rgba(8,6,16,0.94)'; c.fillRect(x, y, w, h);
+    c.strokeStyle = '#7ff3ff'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    c.strokeStyle = 'rgba(127,243,255,0.3)'; c.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    this.text('EINSTELLUNGEN', W / 2, y + 16, '#7ff3ff', 'center', 8);
+    const settings = this.audio.settings;
+    SETTING_ROWS.forEach((row, i) => {
+      const on = i === this.settingsIndex;
+      const ly = y + 36 + i * 17 + (row === 'back' ? 4 : 0);
+      if (on) { c.fillStyle = 'rgba(127,243,255,0.12)'; c.fillRect(x + 6, ly - 10, w - 12, 15); this.text('>', x + 11, ly, '#ffd166', 'left', 7); }
+      if (row === 'back') { this.text(SETTING_LABELS.back, W / 2, ly, on ? '#ffffff' : '#8a8fa8', 'center', 7); return; }
+      this.text(SETTING_LABELS[row], x + 22, ly, on ? '#ffffff' : '#a9b0c8', 'left', 6);
+      this.drawSettingValue(row as SettingKey, settings[row as SettingKey], x + w - 12, ly, on);
+    });
+    this.text('Pfeile wählen und ändern  Esc zurück', W / 2, y + h - 7, 'rgba(169,176,200,0.6)', 'center', 5);
+  }
+
+  /** Volumes as a glowing bar of ten segments, switches as a small lamp. */
+  private drawSettingValue(key: SettingKey, value: number | boolean, right: number, y: number, on: boolean): void {
+    const c = this.ctx;
+    const label = settingText(this.audio.settings, key);
+    if (typeof value === 'boolean') {
+      const color = value ? '#9bff5c' : '#ff4d6a';
+      this.text(label, right, y, on ? color : '#6a7190', 'right', 6);
+      c.fillStyle = value ? color : '#3a2030';
+      c.fillRect(right - 34, y - 6, 5, 5);
+      if (value) { c.globalAlpha = 0.35 + 0.15 * Math.sin(this.time * 5); c.fillRect(right - 36, y - 8, 9, 9); c.globalAlpha = 1; }
+      return;
+    }
+    const segs = 10, sw = 4, gap = 1;
+    const left = right - 36 - segs * (sw + gap);
+    for (let i = 0; i < segs; i++) {
+      const lit = i < Math.round(value * segs);
+      const sx = left + i * (sw + gap), height = 3 + Math.round(i * 0.5);
+      c.fillStyle = lit ? (on ? (i >= 8 ? '#ffd166' : '#7ff3ff') : '#4fa8c4') : '#1c2232';
+      c.fillRect(sx, y - height, sw, height);
+      if (lit && on) { c.globalAlpha = 0.25; c.fillRect(sx - 1, y - height - 1, sw + 2, height + 2); c.globalAlpha = 1; }
+    }
+    if (on) { this.text('<', left - 7, y, '#ffd166', 'center', 6); this.text('>', right - 31, y, '#ffd166', 'center', 6); }
+    this.text(label, right, y, on ? '#ffffff' : '#8a8fa8', 'right', 6);
   }
 
   private renderTitle(): void {
@@ -342,6 +427,7 @@ export class Game {
 
   private updateExplore(dt: number): void {
     const p = this.player;
+    if (this.input.wasPressed('escape')) { this.openSettings('explore'); return; }
     this.validateHands();
     const cam = this.camera();
     p.aim = Math.atan2(this.input.mouse.y + cam.y - (p.y - 10), this.input.mouse.x + cam.x - p.x);
@@ -555,7 +641,7 @@ export class Game {
     e.vy += Math.sin(angle) * kb;
     if (e.state === 'windup' && !e.def.boss && interruptsWindup(profile)) { e.state = 'recover'; e.stateT = 0.4; }
     this.effects.emit(e.x, e.y - 8, hit.crit ? 16 : 8, { colors: hit.crit ? ['#ffffff', '#ffd166', '#ff8a3d'] : e.def.id === 'slime' ? ['#ffffff', '#c4ffcc', '#6be07a'] : ['#ffffff', '#ffb347'], speed: hit.crit ? 70 : 45 });
-    this.effects.text(e.x + (Math.random() - 0.5) * 10, e.y - 24, hit.crit ? `${hit.damage}!` : `${hit.damage}`, hit.crit ? '#ffd166' : '#ffffff');
+    if (this.audio.settings.numbers) this.effects.text(e.x + (Math.random() - 0.5) * 10, e.y - 24, hit.crit ? `${hit.damage}!` : `${hit.damage}`, hit.crit ? '#ffd166' : '#ffffff');
     this.effects.addShake(hit.crit ? 2.5 : 1);
     this.freeze = hit.crit ? 0.06 : 0.03;
     for (const el of profile.elements) this.elementBurst(e.x, e.y - 8, el);
@@ -755,7 +841,7 @@ export class Game {
       if (e.status.burn > 0) this.audio.play('burn', 0.7);
       if (dps > 0) {
         e.hp -= dps;
-        this.effects.text(e.x + 8, e.y - 20, `${dps}`, e.status.burn > 0 ? '#ff8a3d' : '#9bff5c');
+        if (this.audio.settings.numbers) this.effects.text(e.x + 8, e.y - 20, `${dps}`, e.status.burn > 0 ? '#ff8a3d' : '#9bff5c');
         if (e.hp <= 0) { this.killEnemy(e); return; }
       }
     }
@@ -1836,7 +1922,7 @@ export class Game {
     if (held) this.text(itemLabel(held), W / 2, H - 28, this.rarityColor(held), 'center', 6);
     if (held && defOf(held).kind === 'ranged') { const arrows = arrowCount(this.backpack); this.text(`${arrows} Pfeile`, bx + HOTBAR * 22 + 6, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6); }
     if (p.dashCd > 0) { c.fillStyle = '#4c4568'; c.fillRect(bx - 18, H - 8, 12, 3); c.fillStyle = '#7ff3ff'; c.fillRect(bx - 18, H - 8, Math.round(12 * (1 - p.dashCd / 0.75)), 3); }
-    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  N Ton', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
+    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  Esc Einstellungen', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
   }
 
   private renderToast(): void {
