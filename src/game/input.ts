@@ -2,7 +2,7 @@
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
-  mouse = { x: 0, y: 0, shift: false, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false, wheel: 0 };
+  mouse = { x: 0, y: 0, shift: false, down: false, rightDown: false, clicked: false, released: false, rightClicked: false, rightReleased: false, wheel: 0, moved: false };
 
   constructor(private canvas: HTMLCanvasElement, private width: number, private height: number) {
     window.addEventListener('keydown', (e) => {
@@ -36,6 +36,7 @@ export class Input {
     const rect = this.canvas.getBoundingClientRect();
     this.mouse.x = ((e.clientX - rect.left) / rect.width) * this.width;
     this.mouse.y = ((e.clientY - rect.top) / rect.height) * this.height;
+    this.mouse.moved = true;
   }
 
   isDown(...keys: string[]): boolean {
@@ -53,5 +54,6 @@ export class Input {
     this.mouse.rightClicked = false;
     this.mouse.rightReleased = false;
     this.mouse.wheel = 0;
+    this.mouse.moved = false;
   }
 }

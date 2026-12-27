@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15f: the mouse works in every menu
+
+- Owner request: besides the arrow keys, everything should be selectable with the mouse, in the whole game.
+- Title menu: pointing at an entry selects it, a click starts it.
+- Settings: pointing selects a row, a click on a volume bar sets the volume right there, a click left or right of the bar steps it, the wheel turns it up or down, a click flips a switch, switches the display or goes back.
+- Smith: pointing selects the weapon panel or a card, a click on the left or right half of the weapon panel (or the wheel) switches the weapon, a click on the small arrows of "Einsetzen" (or the wheel) switches the gem, a click on a card does it.
+- Gate: pointing selects a floor, the wheel scrolls, a click goes down.
+- Death screen: a real button "Zu Hause aufwachen" that lights up under the mouse. Only a click on the button counts, so an attack click in the moment of death does not skip the screen. The map closes with a right click too.
+- The mouse only changes the selection when it moves, so the keyboard keeps working as before. Footer texts mention the mouse.
+- Pure helpers in `src/logic/menu.ts` (`rowAt`, `inBox`, `titleRows`, `barValue`); the input knows whether the mouse moved this frame. New unit tests in `tests/menu.test.ts`.
+- Checked in headless Chrome with the mouse only: title, settings, smith, gate and death screen, no page errors.
+
+Metrics: no warnings before and after. JavaScript bundle 58 kB → 59 kB gzip.
+
 ## 2026-12-27 – Day 15e: full screen or window
 
 - Owner request: a full screen and a window mode.
