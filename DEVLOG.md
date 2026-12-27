@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15g: status effects you can see on every enemy (#23)
+
+- Every core issue before #23 is done (#26 and #16 core parts, #28, #15, #10, #31), so today: #23. Before, a status only showed as a few lone sparks and a pale blue tint while slowed; you could not tell if a poisoned enemy had one stack or five, and a lightning hit left no mark at all.
+- Glowing outline: an enemy with an effect gets a one pixel outline in the effect color. Fire flickers orange, lightning blinks yellow, poison pulses green, frost glows calm blue. With several effects the outline takes turns every half second, so every color shows.
+- Burning: an orange flicker on the body, rising flames with bigger embers and orange light.
+- Poisoned: a green tint, green drops falling from the body and small bubbles rising. Everything grows with the stacks: more drops, bigger drops from four stacks, a stronger tint and a wider green glow.
+- Chilled: three small ice crystals stuck to the body that twinkle, frost flakes sinking and a cold blue light.
+- Shocked: a lightning hit now leaves the enemy crackling for 0.8 seconds with arcs jumping across the body, sparks and a flickering blue-white light.
+- Icons: a row of 5×5 pixel icons over the health bar (flame, drop, snowflake, bolt) with a dark shadow so they read on every floor. Under the drop one dot per poison stack (up to five). The icons move up while the enemy shows its red warning sign.
+- The pure rules for the looks live in the new `src/render/status.ts` (`statusLooks`, `poisonStrength`, `outlineLook`, `outlineAlpha`, `particleRate`, `statusLight`, icons). New unit tests in `tests/status.test.ts`. Game rules (damage, durations) are unchanged.
+- Checked in headless Chrome on floor 3 with burning, poisoned, chilled and shocked enemies next to each other, also an orc boss with two effects, no page errors.
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 59 kB → 60.3 kB gzip.
+
 ## 2026-12-27 – Day 15f: the mouse works in every menu
 
 - Owner request: besides the arrow keys, everything should be selectable with the mouse, in the whole game.
