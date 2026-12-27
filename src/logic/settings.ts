@@ -6,14 +6,16 @@ export type Settings = { master: number; music: number; effects: number; shake: 
 export type SettingKey = keyof Settings;
 
 export const DEFAULT_SETTINGS: Settings = { master: 1, music: 1, effects: 1, shake: true, numbers: true };
+export type SettingRow = SettingKey | 'display' | 'back';
 /** Rows of the settings window, top to bottom; the last row leaves the window. */
-export const SETTING_ROWS: Array<SettingKey | 'back'> = ['master', 'music', 'effects', 'shake', 'numbers', 'back'];
-export const SETTING_LABELS: Record<SettingKey | 'back', string> = {
+export const SETTING_ROWS: SettingRow[] = ['master', 'music', 'effects', 'shake', 'numbers', 'display', 'back'];
+export const SETTING_LABELS: Record<SettingRow, string> = {
   master: 'Lautstärke',
   music: 'Musik',
   effects: 'Effekte',
   shake: 'Bildschirmwackeln',
   numbers: 'Schadenszahlen',
+  display: 'Anzeige',
   back: 'Zurück',
 };
 /** One step of a volume slider. */
@@ -48,4 +50,12 @@ export function parseSettings(raw: unknown, oldVolume?: number): Settings {
     shake: flag(data.shake, DEFAULT_SETTINGS.shake),
     numbers: flag(data.numbers, DEFAULT_SETTINGS.numbers),
   };
+}
+
+/**
+ * Full screen or window: the browser decides (it needs a click or key press and Esc always leaves
+ * full screen), so this is not saved with the settings.
+ */
+export function displayText(fullscreen: boolean): string {
+  return fullscreen ? 'Vollbild' : 'Fenster';
 }

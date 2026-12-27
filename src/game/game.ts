@@ -5,7 +5,7 @@ import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIE
 import { rollLoot, type LootSource } from '../logic/loot';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { moveSelection, titleMenu } from '../logic/menu';
-import { changeSetting, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
+import { changeSetting, displayText, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
 import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
 import { fuseGems, gemLevel, gemName, MAX_SOCKETS, socketPlan } from '../logic/gems';
@@ -366,12 +366,22 @@ export class Game {
     if (this.input.wasPressed('arrowup', 'w')) { this.settingsIndex = moveSelection(this.settingsIndex, -1, SETTING_ROWS.length); this.audio.play('menu'); }
     if (this.input.wasPressed('arrowdown', 's')) { this.settingsIndex = moveSelection(this.settingsIndex, 1, SETTING_ROWS.length); this.audio.play('menu'); }
     if (row === 'back') { if (this.input.wasPressed('enter', ' ')) leave(); return; }
+    if (row === 'display') { if (this.input.wasPressed('enter', ' ', 'arrowleft', 'arrowright', 'a', 'd')) this.toggleFullscreen(); return; }
     const delta = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
     const flip = typeof this.audio.settings[row] === 'boolean' && this.input.wasPressed('enter', ' ');
     if (!delta && !flip) return;
     this.applySettings(changeSetting(this.audio.settings, row, delta || 1));
     // a short beep at the new volume, so you hear what you set
     this.audio.play(row === 'music' ? 'menu' : 'coin');
+  }
+
+  /** Switches between full screen and window (the browser allows it only right after a key press). */
+  private toggleFullscreen(): void {
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen().catch(() => this.say('Vollbild nicht möglich'));
+      this.audio.play('menu');
+    } catch { this.say('Vollbild nicht möglich'); }
   }
 
   private applySettings(settings: typeof this.audio.settings): void {
@@ -389,9 +399,16 @@ export class Game {
     const settings = this.audio.settings;
     SETTING_ROWS.forEach((row, i) => {
       const on = i === this.settingsIndex;
-      const ly = y + 36 + i * 17 + (row === 'back' ? 4 : 0);
+      const ly = y + 34 + i * 15 + (row === 'back' ? 4 : 0);
       if (on) { c.fillStyle = 'rgba(127,243,255,0.12)'; c.fillRect(x + 6, ly - 10, w - 12, 15); this.text('>', x + 11, ly, '#ffd166', 'left', 7); }
       if (row === 'back') { this.text(SETTING_LABELS.back, W / 2, ly, on ? '#ffffff' : '#8a8fa8', 'center', 7); return; }
+      if (row === 'display') {
+        this.text(SETTING_LABELS.display, x + 22, ly, on ? '#ffffff' : '#a9b0c8', 'left', 6);
+        const full = typeof document !== 'undefined' && !!document.fullscreenElement;
+        this.text(displayText(full), x + w - 12, ly, on ? '#ffd166' : '#8a8fa8', 'right', 6);
+        if (on) this.text('<', x + w - 70, ly, '#ffd166', 'center', 6);
+        return;
+      }
       this.text(SETTING_LABELS[row], x + 22, ly, on ? '#ffffff' : '#a9b0c8', 'left', 6);
       this.drawSettingValue(row as SettingKey, settings[row as SettingKey], x + w - 12, ly, on);
     });
