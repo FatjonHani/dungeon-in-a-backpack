@@ -4,7 +4,7 @@ import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, ti
 import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
-import { moveSelection, titleMenu } from '../logic/menu';
+import { barValue, inBox, moveSelection, rowAt, titleMenu, titleRows, type Box } from '../logic/menu';
 import { changeSetting, displayText, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
 import { clampScroll, maxScroll, nextSortMode, SORT_LABELS, sortItems, visibleRange, type SortMode } from '../logic/storage';
 import { gateEntry, generateHub, HUB_FLOOR, NPCS, unlockedFloors, type NpcId } from '../logic/hub';
@@ -33,6 +33,13 @@ import { BONUS_TEXT, RARITIES, rarityRank, stormChance, UNIQUES } from '../logic
 
 export const W = 384;
 export const H = 216;
+/** Where the smith window puts its weapon panel and its cards (renderSmith draws them there). */
+const SMITH_LAYOUT = {
+  panel: { x: 32, y: 46, w: 112, h: H - 48 - 42 },
+  card: (i: number): { x: number; y: number; w: number; h: number } => ({ x: 152, y: 46 + (i - 1) * 31, w: W - 24 - 8 - 152, h: 28 }),
+};
+/** The button on the death screen. */
+const DEAD_BUTTON = { x: W / 2 - 80, y: H / 2 + 20, w: 160, h: 17 };
 const T = 16;
 
 type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'gate' | 'settings';
@@ -301,8 +308,8 @@ export class Game {
       case 'title': this.title.update(dt); this.updateTitle(); break;
       case 'explore': this.updateExplore(dt); break;
       case 'inventory': this.updateInventory(); break;
-      case 'map': if (this.input.wasPressed('m', 'escape', 'tab')) this.scene = 'explore'; break;
-      case 'dead': if (this.input.wasPressed('enter', ' ')) this.respawn(); break;
+      case 'map': if (this.input.wasPressed('m', 'escape', 'tab') || this.input.mouse.rightClicked) this.scene = 'explore'; break;
+      case 'dead': if (this.input.wasPressed('enter', ' ') || (this.input.mouse.clicked && inBox(DEAD_BUTTON, this.input.mouse.x, this.input.mouse.y))) this.respawn(); break;
       case 'smith': this.updateSmith(); break;
       case 'gate': this.updateGate(); break;
       case 'settings': this.updateSettings(); break;
@@ -344,7 +351,14 @@ export class Game {
     if (this.input.wasPressed('arrowup', 'w')) { this.menuIndex = moveSelection(this.menuIndex, -1, menu.length); this.audio.play('menu'); }
     if (this.input.wasPressed('arrowdown', 's')) { this.menuIndex = moveSelection(this.menuIndex, 1, menu.length); this.audio.play('menu'); }
     this.menuIndex = Math.min(this.menuIndex, menu.length - 1);
-    const choice = this.input.wasPressed('enter', ' ') ? menu[this.menuIndex] : this.hasSave && this.input.wasPressed('c') ? 'continue' : this.input.wasPressed('n') ? 'new' : null;
+    // the mouse: pointing at an entry selects it, a click starts it
+    const m = this.input.mouse;
+    const { top, step } = titleRows(menu.length);
+    const hover = rowAt(m.x, m.y, { left: W / 2 - 80, width: 160, top: top - 9, step, height: step, count: menu.length });
+    if (hover >= 0 && m.moved && hover !== this.menuIndex) { this.menuIndex = hover; this.audio.play('menu'); }
+    const clicked = m.clicked && hover >= 0;
+    if (clicked) this.menuIndex = hover;
+    const choice = this.input.wasPressed('enter', ' ') || clicked ? menu[this.menuIndex] : this.hasSave && this.input.wasPressed('c') ? 'continue' : this.input.wasPressed('n') ? 'new' : null;
     if (choice === 'continue' && !this.load()) this.newGame();
     else if (choice === 'new') this.newGame();
     else if (choice === 'settings') this.openSettings('title');
@@ -365,6 +379,7 @@ export class Game {
     if (this.input.wasPressed('escape')) return leave();
     if (this.input.wasPressed('arrowup', 'w')) { this.settingsIndex = moveSelection(this.settingsIndex, -1, SETTING_ROWS.length); this.audio.play('menu'); }
     if (this.input.wasPressed('arrowdown', 's')) { this.settingsIndex = moveSelection(this.settingsIndex, 1, SETTING_ROWS.length); this.audio.play('menu'); }
+    if (this.settingsMouse(leave)) return;
     if (row === 'back') { if (this.input.wasPressed('enter', ' ')) leave(); return; }
     if (row === 'display') { if (this.input.wasPressed('enter', ' ', 'arrowleft', 'arrowright', 'a', 'd')) this.toggleFullscreen(); return; }
     const delta = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
@@ -373,6 +388,39 @@ export class Game {
     this.applySettings(changeSetting(this.audio.settings, row, delta || 1));
     // a short beep at the new volume, so you hear what you set
     this.audio.play(row === 'music' ? 'menu' : 'coin');
+  }
+
+  /** Screen box of one settings row (the same numbers as in renderSettings). */
+  private settingsRowBox(i: number): Box {
+    const x = 92, y = 34, w = W - 184;
+    const ly = y + 34 + i * 15 + (SETTING_ROWS[i] === 'back' ? 4 : 0);
+    return { x: x + 6, y: ly - 10, w: w - 12, h: 15 };
+  }
+
+  /**
+   * The mouse in the settings: pointing selects a row, a click on a volume bar sets it, left or right
+   * of the bar steps it, a click flips a switch, and the wheel turns a volume up or down.
+   */
+  private settingsMouse(leave: () => void): boolean {
+    const m = this.input.mouse;
+    const i = SETTING_ROWS.findIndex((_, k) => inBox(this.settingsRowBox(k), m.x, m.y));
+    if (i < 0) return false;
+    if (m.moved && i !== this.settingsIndex) { this.settingsIndex = i; this.audio.play('menu'); }
+    const row = SETTING_ROWS[i];
+    if (!m.clicked && !m.wheel) return false;
+    this.settingsIndex = i;
+    if (row === 'back') { if (m.clicked) leave(); return true; }
+    if (row === 'display') { if (m.clicked) this.toggleFullscreen(); return true; }
+    const value = this.audio.settings[row];
+    if (typeof value === 'boolean') { if (m.clicked) { this.applySettings(changeSetting(this.audio.settings, row, 1)); this.audio.play('coin'); } return true; }
+    if (m.wheel) this.applySettings(changeSetting(this.audio.settings, row, -m.wheel));
+    else {
+      const right = 92 + (W - 184) - 12, left = right - 36 - 50;
+      if (m.x >= left && m.x < left + 50) this.applySettings({ ...this.audio.settings, [row]: barValue(m.x, left, 10, 5) });
+      else this.applySettings(changeSetting(this.audio.settings, row, m.x < left ? -1 : 1));
+    }
+    this.audio.play(row === 'music' ? 'menu' : 'coin');
+    return true;
   }
 
   /** Switches between full screen and window (the browser allows it only right after a key press). */
@@ -412,7 +460,7 @@ export class Game {
       this.text(SETTING_LABELS[row], x + 22, ly, on ? '#ffffff' : '#a9b0c8', 'left', 6);
       this.drawSettingValue(row as SettingKey, settings[row as SettingKey], x + w - 12, ly, on);
     });
-    this.text('Pfeile wählen und ändern  Esc zurück', W / 2, y + h - 7, 'rgba(169,176,200,0.6)', 'center', 5);
+    this.text('Pfeile oder Maus  Klick auf Balken  Esc zurück', W / 2, y + h - 7, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   /** Volumes as a glowing bar of ten segments, switches as a small lamp. */
@@ -2676,7 +2724,15 @@ export class Game {
     if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
     if (this.input.wasPressed('arrowup', 'w')) { this.gateIndex = moveSelection(this.gateIndex, -1, floors.length); this.audio.play('menu'); }
     if (this.input.wasPressed('arrowdown', 's')) { this.gateIndex = moveSelection(this.gateIndex, 1, floors.length); this.audio.play('menu'); }
-    if (!this.input.wasPressed('enter', ' ')) return;
+    // the mouse: the wheel scrolls, pointing selects a floor, a click goes down
+    const m = this.input.mouse;
+    if (m.wheel) { this.gateIndex = Math.max(0, Math.min(floors.length - 1, this.gateIndex + m.wheel)); this.audio.play('menu'); }
+    const first = Math.max(0, Math.min(this.gateIndex - 3, floors.length - 7));
+    const row = rowAt(m.x, m.y, { left: 102, width: W - 204, top: 30 + 46 - 9, step: 14, height: 13, count: Math.min(7, floors.length - first) });
+    if (row >= 0 && m.moved && first + row !== this.gateIndex) { this.gateIndex = first + row; this.audio.play('menu'); }
+    const clicked = m.clicked && row >= 0;
+    if (clicked) this.gateIndex = first + row;
+    if (!this.input.wasPressed('enter', ' ') && !clicked) return;
     this.floor = floors[Math.min(this.gateIndex, floors.length - 1)];
     this.seed = Math.floor(Math.random() * 1e9);
     this.enterFloor();
@@ -2708,7 +2764,7 @@ export class Game {
     });
     if (first > 0) this.text('▲', W / 2, y + 38, '#6a7190', 'center', 5);
     if (first + rows < floors.length) this.text('▼', W / 2, y + h - 18, '#6a7190', 'center', 5);
-    this.text('Pfeile wählen  Enter hinab  Esc zurück', W / 2, y + h - 8, 'rgba(169,176,200,0.6)', 'center', 5);
+    this.text('Pfeile, Rad oder Maus  Enter oder Klick hinab  Esc zurück', W / 2, y + h - 8, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   /** The smith's offers right now: fuse gems, set the gems that touch the held weapon, leave. */
@@ -2751,17 +2807,27 @@ export class Game {
     const moved = this.input.wasPressed('arrowup', 'w') ? -1 : this.input.wasPressed('arrowdown', 's') ? 1 : 0;
     if (moved) { this.smithIndex = moveSelection(this.smithIndex, moved, ROWS); this.sellArmed = null; this.audio.play('menu'); }
     const { weapons, owned, fusion, gems, gem, price } = this.smithOffers();
-    // left and right pick the weapon (on the weapon, set and sell rows) or the gem (on the set row)
-    const side = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
+    // the mouse: pointing selects the weapon panel or a card, arrows and the wheel switch weapon or gem
+    const m = this.input.mouse;
+    const L = SMITH_LAYOUT;
+    const hover = inBox(L.panel, m.x, m.y) ? 0 : [1, 2, 3, 4].find((i) => inBox(L.card(i), m.x, m.y)) ?? -1;
+    if (hover >= 0 && m.moved && hover !== this.smithIndex) { this.smithIndex = hover; this.sellArmed = null; this.audio.play('menu'); }
+    let side = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
+    let clickedCard = false;
+    if (m.wheel && hover >= 0) side = m.wheel;
+    if (m.clicked && hover === 0) side = m.x < L.panel.x + L.panel.w / 2 ? -1 : 1;
+    if (m.clicked && hover === 2 && m.x < L.card(2).x + 34) side = m.x < L.card(2).x + 18 ? -1 : 1;
+    else if (m.clicked && hover > 0) clickedCard = true;
     if (side) {
       if (this.smithIndex === 2 && gems.length > 1) this.smithGem = moveSelection(this.smithGem, side, gems.length);
       else if (weapons.length > 1) { this.smithWeapon = moveSelection(this.smithWeapon, side, weapons.length); this.smithGem = 0; }
       this.sellArmed = null;
       this.audio.play('menu');
     }
-    if (!this.input.wasPressed('enter', ' ')) return;
+    if (clickedCard) this.smithIndex = hover;
+    if (!this.input.wasPressed('enter', ' ') && !clickedCard) return;
     const p = this.player;
-    if (this.smithIndex === 0) { if (weapons.length > 1) { this.smithWeapon = moveSelection(this.smithWeapon, 1, weapons.length); this.audio.play('menu'); } return; }
+    if (this.smithIndex === 0) { if (!clickedCard && weapons.length > 1) { this.smithWeapon = moveSelection(this.smithWeapon, 1, weapons.length); this.audio.play('menu'); } return; }
     if (this.smithIndex === 1) {
       if (!fusion.made.length) { this.say(fuseGems([...this.bagItems(), ...this.stash], Infinity).made.length ? 'Zu wenig Gold' : 'Keine 3 gleichen Steine'); return; }
       for (const g of fusion.used) this.backpack.remove(g.uid);
@@ -2893,7 +2959,7 @@ export class Game {
     });
     card(4, 'Gehen', () => undefined);
     if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 14, '#ffd166', 'center', 5);
-    this.text('Pfeile wählen  Links/Rechts Waffe oder Stein  Enter ausführen', W / 2, y + h - 5, 'rgba(169,176,200,0.6)', 'center', 5);
+    this.text('Pfeile oder Maus  Links/Rechts oder Rad: Waffe, Stein  Klick: ausführen', W / 2, y + h - 5, 'rgba(169,176,200,0.6)', 'center', 5);
   }
 
   private renderDead(): void {
@@ -2901,7 +2967,11 @@ export class Game {
     c.fillStyle = 'rgba(30,0,6,0.8)'; c.fillRect(0, 0, W, H);
     this.text('DU BIST GEFALLEN', W / 2, H / 2 - 10, '#ff4d6a', 'center', 16);
     this.text('Dein Rucksack ist verloren.', W / 2, H / 2 + 14, '#ffb3c0', 'center');
-    this.text('Enter: zu Hause aufwachen', W / 2, H / 2 + 28, '#ffffff', 'center');
+    const hover = inBox(DEAD_BUTTON, this.input.mouse.x, this.input.mouse.y);
+    c.fillStyle = hover ? 'rgba(255,77,106,0.25)' : 'rgba(255,255,255,0.06)'; c.fillRect(DEAD_BUTTON.x, DEAD_BUTTON.y, DEAD_BUTTON.w, DEAD_BUTTON.h);
+    c.strokeStyle = hover ? '#ff4d6a' : 'rgba(255,179,192,0.4)'; c.strokeRect(DEAD_BUTTON.x + 0.5, DEAD_BUTTON.y + 0.5, DEAD_BUTTON.w - 1, DEAD_BUTTON.h - 1);
+    this.text('Zu Hause aufwachen', W / 2, H / 2 + 32, '#ffffff', 'center');
+    this.text('Enter oder Klick', W / 2, H / 2 + 50, 'rgba(255,179,192,0.6)', 'center', 5);
   }
 
   // ---------------------------------------------------------------- helpers

@@ -1,4 +1,4 @@
-import { MENU_LABELS, type MenuEntry } from '../logic/menu';
+import { MENU_LABELS, titleRows, type MenuEntry } from '../logic/menu';
 /**
  * The title screen: neon ruin letters with glow, flicker, cracks and a light sweep, glowing
  * crystals, torches, fairy dust and embers.
@@ -199,14 +199,14 @@ export class TitleScreen {
     // menu: arrow keys or W/S move the blinking arrows, Enter starts the selected entry
     const blink = 0.5 + 0.5 * Math.sin(time * 4);
     const arrow = Math.round(blink * 3);
-    const top = 200 - (menu.length - 1) * 10;
+    const { top, step } = titleRows(menu.length);
     menu.forEach((entry, i) => {
-      const y = top + i * 10;
+      const y = top + i * step;
       const on = i === selected;
       text(c, MENU_LABELS[entry], W / 2, y, on ? (blink > 0.5 ? '#ffffff' : '#ffd166') : '#6a7190', 8);
       if (on) { text(c, '>', W / 2 - 70 - arrow, y, '#ffd166', 8); text(c, '<', W / 2 + 70 + arrow, y, '#ffd166', 8); }
     });
-    if (menu.length > 1) text(c, 'Pfeile wählen  Enter starten', W / 2, 211, 'rgba(169,176,200,0.6)', 5);
+    if (menu.length > 1) text(c, 'Pfeile oder Maus wählen  Enter oder Klick', W / 2, 211, 'rgba(169,176,200,0.6)', 5);
   }
 
   private drawWord(c: CanvasRenderingContext2D, word: Word, time: number, pulse: number): void {
