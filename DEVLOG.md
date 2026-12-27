@@ -2,6 +2,17 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15d: fire and frost staff reworked
+
+- Owner feedback: the lightning staff is very cool, the fire and frost staffs need better attacks.
+- Fire staff: the slow fireball now has a flickering flame tail and explodes where it hits, on an enemy or a wall. The blast is a white hot core in a growing ring of fire with embers and smoke, lights up the room and shakes the screen. Everyone within 28 pixels takes 60% of the damage, gets pushed away hard and starts burning.
+- Frost staff: shoots fast ice shards (a pointed crystal with a pale streak) that fly through two more enemies with less damage each. Every hit sends out a small frost nova that chills everyone close. An enemy that is already chilled freezes solid for one second (bosses 0.35 seconds): it stands as a pale statue in a glassy ice block, cannot move or attack, a wind-up is cancelled, and the ice breaks with splinters. After a freeze an enemy cannot freeze again for 2.5 seconds, so nothing stays frozen forever. Shards break on walls into glittering splinters.
+- The lightning staff stays as it is. New item texts for both staffs.
+- The rules live in `src/logic/weapons.ts` (`FIREBALL`, `splashProfile`, `splashTargets`, `FROST_STAFF`, `freezeTime`, pierce and speed of the frost staff). New unit tests in `tests/staffs.test.ts`.
+- Checked in headless Chrome on floor 3: explosions hit and burn the enemies next to the target, shards pierce, freeze and shatter, no page errors.
+
+Metrics: no warnings before and after. Weapon balance unchanged (single target damage is the same). JavaScript bundle 56.2 kB → 57.8 kB gzip.
+
 ## 2026-12-27 – Day 15c: the smith works with the storage and buys weapons
 
 - Owner request: upgrades at the smith should not need everything in the backpack, and the smith should buy weapons for gold.
