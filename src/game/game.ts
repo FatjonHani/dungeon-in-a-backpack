@@ -29,6 +29,7 @@ import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_CO
 import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
 import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, DROP_FLIGHT, dropFlight, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, trailRate, uniqueGlow, type Glow } from '../render/glitter';
+import { iconPixels, iconRow, outlineAlpha, outlineLook, particleRate, poisonPips, statusLight, statusLooks, ZAP_TIME, type StatusLook } from '../render/status';
 import { BONUS_TEXT, RARITIES, rarityRank, stormChance, UNIQUES } from '../logic/rarity';
 
 export const W = 384;
@@ -53,6 +54,8 @@ type Enemy = {
   orbitDir: 1 | -1; dodgeCd: number; ghosts: Array<{ x: number; y: number; t: number }>;
   /** frozen solid by the frost staff (seconds left) and time until it can freeze again */
   frozen?: number; freezeCd?: number;
+  /** crackles with lightning after a shock hit (seconds left) */
+  zap?: number;
 };
 /** A spell blast that grows and fades: the fireball explosion and the frost nova. */
 type Blast = { x: number; y: number; t: number; life: number; radius: number; kind: 'fire' | 'ice' };
@@ -767,6 +770,7 @@ export class Game {
     this.audio.play(hit.crit ? 'crit' : 'hit');
     if (!e.aggro) this.alert(e);
     e.status = applyElements(e.status, profile.elements, profile.power);
+    if (profile.elements.includes('shock')) e.zap = ZAP_TIME;
     const kb = profile.knockback * (e.def.boss ? 0.25 : 1);
     e.vx += Math.cos(angle) * kb;
     e.vy += Math.sin(angle) * kb;
@@ -956,6 +960,18 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- enemies
+  /** One particle of a status effect: flames rise, poison bubbles drip, frost flakes sink, sparks jump. */
+  private statusParticle(e: Enemy, look: StatusLook): void {
+    const x = e.x + (Math.random() - 0.5) * 10, y = e.y - 2 - Math.random() * 12;
+    if (look.kind === 'burn') this.effects.emit(x, y, 1, { colors: look.colors, speed: 8, gravity: -45, max: 0.55, size: Math.random() < 0.25 ? 2 : 1 });
+    else if (look.kind === 'poison') {
+      // big drops fall from the body, small bubbles rise and pop
+      if (Math.random() < 0.6) this.effects.emit(x, e.y - 4 - Math.random() * 6, 1, { colors: look.colors, speed: 3, gravity: 70, max: 0.45, size: look.strength > 0.7 ? 2 : 1 });
+      else this.effects.emit(x, y, 1, { colors: ['#e0ffd0', '#9bff5c'], speed: 5, gravity: -18, max: 0.7 });
+    } else if (look.kind === 'chill') this.effects.emit(x, e.y - 16 - Math.random() * 4, 1, { colors: look.colors, speed: 3, gravity: 14, max: 0.9 });
+    else this.effects.emit(x, y, 2, { colors: look.colors, speed: 50, max: 0.15 });
+  }
+
   private updateEnemy(e: Enemy, dt: number, playerRoom: number): void {
     const p = this.player;
     e.flash = Math.max(0, e.flash - dt);
@@ -977,8 +993,8 @@ export class Game {
         if (e.hp <= 0) { this.killEnemy(e); return; }
       }
     }
-    if (e.status.burn > 0 && Math.random() < 0.3) this.effects.emit(e.x, e.y - 6, 1, { colors: ['#fff2a8', '#ff8a3d'], speed: 10, gravity: -30, max: 0.5 });
-    if (e.status.poison > 0 && Math.random() < 0.15) this.effects.emit(e.x, e.y - 6, 1, { colors: ['#e0ffd0', '#9bff5c'], speed: 8, gravity: -15, max: 0.6 });
+    e.zap = Math.max(0, (e.zap ?? 0) - dt);
+    for (const look of statusLooks({ ...e.status, zap: e.zap })) if (Math.random() < particleRate(look) * dt) this.statusParticle(e, look);
     // frozen solid: no moving, no attacking until the ice breaks
     if ((e.frozen ?? 0) > 0) {
       e.frozen = Math.max(0, e.frozen! - dt);
@@ -1378,7 +1394,7 @@ export class Game {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       if (e.def.id === 'slime') lights.push({ x: e.x - cam.x, y: e.y - 6 - cam.y, radius: 20, color: '#6be07a', strength: 0.6 });
-      if (e.status.burn > 0) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, radius: 26, color: '#ff8a3d', strength: 0.9, flicker: 0.3 });
+      for (const look of statusLooks({ ...e.status, zap: e.zap })) lights.push({ x: e.x - cam.x, y: e.y - 8 - cam.y, ...statusLight(look) });
     }
     this.biomeLights(lights, cam, x0, y0);
     this.lighting.render(c, lights, this.time, 0.9, look.dark);
@@ -1790,6 +1806,8 @@ export class Game {
     }
     c.globalAlpha = 1;
     this.shadow(x, y, spriteSize(name).w);
+    const looks = (e.frozen ?? 0) > 0 ? [] : statusLooks({ ...e.status, zap: e.zap });
+    this.statusOutline(e, name, x, y, frame, looks);
     if (e.flash > 0) drawSpriteTinted(c, name, x, y, '#ffffff', 0.85, frame, e.flip);
     else if (e.state === 'windup') drawSpriteTinted(c, name, x, y, '#ff3040', 0.3 + 0.3 * Math.sin(this.time * 40), frame, e.flip);
     else if ((e.frozen ?? 0) > 0) {
@@ -1799,14 +1817,64 @@ export class Game {
       c.fillStyle = 'rgba(127,243,255,0.22)'; c.fillRect(Math.round(x - sw / 2) - 1, Math.round(y - sh) - 1, sw + 2, sh + 2);
       c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(Math.round(x - sw / 2), Math.round(y - sh), 1, Math.round(sh * 0.6)); c.fillRect(Math.round(x - sw / 2), Math.round(y - sh), Math.round(sw * 0.4), 1);
       c.strokeStyle = 'rgba(191,248,255,0.8)'; c.strokeRect(Math.round(x - sw / 2) - 0.5, Math.round(y - sh) - 0.5, sw + 1, sh + 1);
-    } else if (e.status.slow > 0) drawSpriteTinted(c, name, x, y, '#7ff3ff', 0.35, frame, e.flip);
+    } else if (e.status.burn > 0) drawSpriteTinted(c, name, x, y, '#ff8a3d', 0.2 + 0.12 * Math.sin(this.time * 19 + e.id), frame, e.flip);
+    else if (e.status.slow > 0) drawSpriteTinted(c, name, x, y, '#7ff3ff', 0.35, frame, e.flip);
+    else if (e.status.poison > 0) drawSpriteTinted(c, name, x, y, '#6bd13a', 0.12 + 0.25 * (looks.find((l) => l.kind === 'poison')?.strength ?? 0), frame, e.flip);
     else drawSprite(c, name, x, y, frame, e.flip);
     const { h } = spriteSize(name);
+    this.statusOverlay(e, name, x, y, looks);
     if (e.state === 'windup' && !e.def.boss) this.text('!', x, y - h - 4, '#ff4d6a', 'center');
     if (e.hp < e.maxHp && !e.def.boss) {
       c.fillStyle = '#0b0910'; c.fillRect(Math.round(x - 8), Math.round(y - h - 4), 16, 3);
       c.fillStyle = '#d0394a'; c.fillRect(Math.round(x - 7), Math.round(y - h - 3), Math.round(14 * e.hp / e.maxHp), 1);
     }
+  }
+
+  /** A glowing outline in the color of the status effect: the tinted sprite drawn one pixel off in every direction. */
+  private statusOutline(e: Enemy, name: string, x: number, y: number, frame: number, looks: StatusLook[]): void {
+    const look = outlineLook(looks, this.time + e.id * 0.13);
+    if (!look) return;
+    const c = this.ctx;
+    c.globalAlpha = Math.max(0, Math.min(1, outlineAlpha(look, this.time, e.id)));
+    for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawSpriteTinted(c, name, x + ox, y + oy, look.color, 1, frame, e.flip);
+    c.globalAlpha = 1;
+  }
+
+  /** Ice crystals and lightning on the body, and a row of status icons over the enemy (poison shows its stacks). */
+  private statusOverlay(e: Enemy, name: string, x: number, y: number, looks: StatusLook[]): void {
+    if (!looks.length) return;
+    const c = this.ctx;
+    const { w, h } = spriteSize(name);
+    const px = (ix: number, iy: number, color: string) => { c.fillStyle = color; c.fillRect(Math.round(ix), Math.round(iy), 1, 1); };
+    if (looks.some((l) => l.kind === 'chill')) {
+      // three small ice crystals stuck to the body, each twinkles on its own
+      for (let i = 0; i < 3; i++) {
+        const cx = x - w / 2 + 2 + ((e.id * 7 + i * 5) % Math.max(1, w - 4)), cy = y - 3 - ((e.id * 3 + i * 6) % Math.max(1, h - 6));
+        const bright = Math.sin(this.time * 4 + i * 2.1 + e.id) > 0.3;
+        px(cx, cy, bright ? '#ffffff' : '#bff8ff'); px(cx - 1, cy, '#7ff3ff'); px(cx + 1, cy, '#7ff3ff'); px(cx, cy - 1, '#7ff3ff'); px(cx, cy + 1, '#5bb8ff');
+      }
+    }
+    const shock = looks.find((l) => l.kind === 'shock');
+    if (shock && Math.random() < 0.6) {
+      // crackling arcs jump across the body
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = Math.random() < 0.5 ? '#fff27a' : '#bfe9ff';
+      c.lineWidth = 1;
+      const a = Math.random() * Math.PI * 2;
+      const pts = jagged(x + Math.cos(a) * w * 0.45, y - h / 2 + Math.sin(a) * h * 0.45, x - Math.cos(a) * w * 0.45, y - h / 2 - Math.sin(a) * h * 0.45, 4);
+      c.beginPath(); pts.forEach((pt, i) => (i ? c.lineTo(pt.x, pt.y) : c.moveTo(pt.x, pt.y))); c.stroke();
+      c.globalCompositeOperation = 'source-over';
+    }
+    // icons: above the health bar, with a dark shadow so they read on every floor
+    const top = Math.round(y - h - 12 - (e.state === 'windup' && !e.def.boss ? 8 : 0));
+    iconRow(looks.length, x).forEach((left, i) => {
+      const look = looks[i];
+      const pulse = look.kind === 'shock' ? Math.random() < 0.8 : true;
+      for (const p of iconPixels(look.kind)) px(left + p.x + 1, top + p.y + 1, '#0b0910');
+      if (!pulse) return;
+      for (const p of iconPixels(look.kind)) px(left + p.x, top + p.y, p.core ? look.colors[0] : look.color);
+      if (look.kind === 'poison') for (let k = 0; k < poisonPips(e.status.poison); k++) px(left + k, top + 6, '#9bff5c');
+    });
   }
 
   private drawShot(s: Shot, x: number, y: number): void {

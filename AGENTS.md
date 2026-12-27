@@ -109,6 +109,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/render/glitter.ts` | Pure helpers for loot glitter: rarity and gem colors, rate and brightness per rarity, firefly fade and wobble |
 | `src/render/depth.ts` | Pure helpers for depth: floor details, wall shadows, sprite shadows, parallax dust, light shafts |
 | `src/render/biomes.ts` | Pure helpers for biome looks: tint, light colors, lava cracks, frost, icicles, fountains, snow and embers |
+| `src/render/status.ts` | Pure helpers for status effects on enemies: outline color and flicker, particles, light, pixel icons and poison stacks |
 | `src/render/camp.ts` | Pure pixel helpers for the animated campfire, the portal home and the smith's anvil |
 | `src/render/sound.ts` | Sound recipes (synthesizer layers), music per biome, volume steps |
 | `src/game/audio.ts` | Plays sounds and music with the Web Audio API |
