@@ -6,7 +6,7 @@
 
 A pixel art action dungeon crawler where your backpack decides how strong you are. Every item has the shape of a Tetris block, so you have to puzzle your loot into the bag. Put up to five weapons, shields and potions on your hotbar and switch between them in the fight.
 
-**Play it:** <https://fatjonhani.github.io/dungeon-in-a-backpack/>
+**Play it:** <https://fatjonhani.github.io/dungeon-in-a-backpack/> (also on a phone in landscape, with a touch stick and buttons)
 **Latest metrics:** <https://fatjonhani.github.io/dungeon-in-a-backpack/metrics/report.md>
 
 The game started as the [Tetris game](https://github.com/ViktorHofer/typescript-tetris-game) from the USTP CI/CD course and is rebuilt step by step, mostly by AI agents that work on it every day. See [DEVLOG.md](DEVLOG.md) for what changed and [AGENTS.md](AGENTS.md) for how the agents work.
