@@ -2,6 +2,15 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15e: full screen or window
+
+- Owner request: a full screen and a window mode.
+- New row "Anzeige" in the settings window: Enter or left and right switch between Vollbild and Fenster. The game already scales itself to the window, so in full screen it fills the screen with sharp pixels. The browser decides about full screen (it needs a key press, and Esc always leaves it), so this choice is not saved; if the browser refuses, the game says "Vollbild nicht möglich".
+- `src/logic/settings.ts` has the new row and its text; the settings test checks both.
+- Checked in headless Chrome: the row switches to full screen, no page errors.
+
+Metrics: no warnings before and after. JavaScript bundle 57.8 kB → 58 kB gzip.
+
 ## 2026-12-27 – Day 15d: fire and frost staff reworked
 
 - Owner feedback: the lightning staff is very cool, the fire and frost staffs need better attacks.

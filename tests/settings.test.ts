@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeSetting, DEFAULT_SETTINGS, parseSettings, SETTING_LABELS, SETTING_ROWS, settingText } from '../src/logic/settings';
+import { changeSetting, DEFAULT_SETTINGS, displayText, parseSettings, SETTING_LABELS, SETTING_ROWS, settingText } from '../src/logic/settings';
 
 describe('settings', () => {
   it('starts with full volume, shake and damage numbers on', () => {
@@ -29,6 +29,13 @@ describe('settings', () => {
     const off = changeSetting(DEFAULT_SETTINGS, 'shake', 1);
     expect(off.shake).toBe(false);
     expect(changeSetting(off, 'shake', -1).shake).toBe(true);
+  });
+
+  it('has a row for full screen or window that is not saved', () => {
+    expect(SETTING_ROWS).toContain('display');
+    expect(displayText(true)).toBe('Vollbild');
+    expect(displayText(false)).toBe('Fenster');
+    expect(Object.keys(DEFAULT_SETTINGS)).not.toContain('display');
   });
 
   it('shows percentages and An/Aus', () => {
