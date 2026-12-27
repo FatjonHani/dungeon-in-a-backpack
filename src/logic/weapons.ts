@@ -78,7 +78,8 @@ export function handProfile(backpack: Backpack, item: Item | undefined): HandPro
   const faster = (cooldown: number) => round2(cooldown * (1 - bonus('speed')));
   if (def.kind === 'melee') return { ...FISTS, ...MELEE[def.id], cooldown: faster(MELEE[def.id].cooldown ?? FISTS.cooldown), damage, elements, critChance, ...extra };
   if (def.kind === 'ranged') return { ...FISTS, style: 'shoot', damage, reach: 0, arc: 0, knockback: 50, projectileSpeed: 230, ...RANGED[def.id], cooldown: faster(def.cooldown ?? 0.6), elements, critChance, ...extra };
-  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: faster(def.cooldown ?? 0.9), reach: 0, arc: 0, knockback: 30, projectileSpeed: def.element === 'shock' ? 300 : 150, elements, critChance, ...extra };
+  // the frost staff shoots fast ice shards that fly through enemies; fireballs are slow and explode
+  if (def.kind === 'magic') return { ...FISTS, style: 'cast', damage, cooldown: faster(def.cooldown ?? 0.9), reach: 0, arc: 0, knockback: 30, projectileSpeed: def.element === 'shock' ? 300 : def.element === 'ice' ? 220 : 150, elements, critChance, pierce: def.element === 'ice' ? FROST_STAFF.pierce : 0, ...extra };
   if (def.kind === 'armor' && def.id === 'shield') return { ...FISTS, style: 'block', damage: 0, cooldown: 0, reach: 0, arc: 140, knockback: 0, elements: [], critChance: 0 };
   if (def.kind === 'potion') return { ...FISTS, style: 'drink', damage: 0, cooldown: 0.5, reach: 0, arc: 0, knockback: 0, elements: [], critChance: 0 };
   return { ...FISTS, style: 'none', damage: 0 };
@@ -231,4 +232,32 @@ export function pierceProfile(profile: HandProfile, index: number): HandProfile 
   if (index === 0) return profile;
   const falloff = Math.pow(PIERCE_FALLOFF, index);
   return { ...profile, damage: Math.max(1, Math.round(profile.damage * falloff)), knockback: Math.round(profile.knockback * falloff) };
+}
+
+/** Fireball: explodes where it hits (enemy or wall) and hurts and burns everything around. */
+export const FIREBALL = { radius: 28, splash: 0.6 };
+
+/** Damage of the explosion for enemies around the impact: 60% of the hit, a strong push. */
+export function splashProfile(profile: HandProfile): HandProfile {
+  return { ...profile, damage: Math.max(1, Math.round(profile.damage * FIREBALL.splash)), knockback: 120, pierce: 0 };
+}
+
+/** Everyone within the radius of a point, nearest first, except the ids in `skip`. */
+export function splashTargets(x: number, y: number, targets: ChainTarget[], radius = FIREBALL.radius, skip: number[] = []): ChainTarget[] {
+  return targets
+    .filter((t) => !skip.includes(t.id) && Math.hypot(t.x - x, t.y - y) <= radius)
+    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+}
+
+/**
+ * Frost staff: ice shards fly through two more enemies, chill everyone close to each hit, and an
+ * enemy that is already chilled freezes solid for a moment (bosses only briefly). After a freeze the
+ * enemy cannot be frozen again for a while, so nothing stays frozen forever.
+ */
+export const FROST_STAFF = { pierce: 2, novaRadius: 20, freeze: 1, bossFreeze: 0.35, cooldown: 2.5 };
+
+/** Seconds an enemy freezes solid from an ice hit: only when it was chilled before and not frozen lately. */
+export function freezeTime(wasChilled: boolean, freezeCooldown: number, boss: boolean): number {
+  if (!wasChilled || freezeCooldown > 0) return 0;
+  return boss ? FROST_STAFF.bossFreeze : FROST_STAFF.freeze;
 }

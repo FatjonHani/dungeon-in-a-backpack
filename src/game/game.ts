@@ -15,7 +15,7 @@ import { battleLevel, fireLevel } from '../render/sound';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { applyElements, armorValue, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
+import { FIREBALL, FROST_STAFF, freezeTime, splashProfile, splashTargets, applyElements, armorValue, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
 import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
@@ -44,7 +44,11 @@ type Enemy = {
   vx: number; vy: number; flip: boolean; moving: boolean; flash: number; status: Status; dotT: number; aggro: boolean;
   /** circling direction around the player, time until the next dodge try, afterimages of a dodge */
   orbitDir: 1 | -1; dodgeCd: number; ghosts: Array<{ x: number; y: number; t: number }>;
+  /** frozen solid by the frost staff (seconds left) and time until it can freeze again */
+  frozen?: number; freezeCd?: number;
 };
+/** A spell blast that grows and fades: the fireball explosion and the frost nova. */
+type Blast = { x: number; y: number; t: number; life: number; radius: number; kind: 'fire' | 'ice' };
 type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 /** Loot on the floor; `sx`/`sy` is where it flew from (it lands at x/y after DROP_FLIGHT seconds). */
@@ -98,6 +102,7 @@ export class Game {
   props: Prop[] = [];
   shots: Shot[] = [];
   arcs: Arc[] = [];
+  blasts: Blast[] = [];
   drops: Drop[] = [];
   /** A short bright flash when legendary or mythic loot appears. */
   private lootFlash = { t: 0, color: '#ffc83d' };
@@ -184,6 +189,7 @@ export class Game {
     this.props = [];
     this.shots = [];
     this.arcs = [];
+    this.blasts = [];
     this.drops = [];
     this.coins = [];
     this.upgrades = [];
@@ -572,7 +578,9 @@ export class Game {
       // check the whole way of this frame, so fast arrows cannot jump over a thin wall
       if (!this.clearLine(fromX, fromY + 4, s.x, s.y + 4)) {
         s.life = 0;
-        this.effects.emit(s.x, s.y, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 });
+        if (s.kind === 'fire') this.explode(fromX, fromY, s.profile, []);
+        else if (s.kind === 'ice') this.shatter(fromX, fromY, s.vx, s.vy);
+        else this.effects.emit(s.x, s.y, 6, { colors: ['#ffffff', '#a9b0c8'], speed: 30, max: 0.3 });
         continue;
       }
       for (const e of this.enemies) {
@@ -581,10 +589,14 @@ export class Game {
         if (Math.hypot(e.x - s.x, e.y - 6 - s.y) < e.def.radius + 3) {
           const profile = pierceProfile(s.profile, s.hit.size) ?? s.profile;
           s.hit.add(e.id);
+          const chilled = e.status.slow > 0;
           this.hitEnemy(e, profile, Math.atan2(s.vy, s.vx));
           if (s.kind === 'shock') this.chainLightning(e, s.profile);
           else this.stormChain(e, s.profile);
+          if (s.kind === 'fire') { this.explode(s.x, s.y, s.profile, [e.id]); s.life = 0; break; }
+          if (s.kind === 'ice') this.frostHit(e, chilled, s.profile);
           if (pierceProfile(s.profile, s.hit.size)) {
+            if (s.kind === 'ice') continue;
             // the arrow flies on through the enemy with a burst of splinters
             this.effects.emit(e.x, e.y - 8, 10, { colors: ['#ffffff', '#fff3b0', '#ffd166'], speed: 60, max: 0.3 });
             continue;
@@ -597,6 +609,55 @@ export class Game {
     this.shots = this.shots.filter((s) => s.life > 0);
     for (const a of this.arcs) a.t += dt;
     this.arcs = this.arcs.filter((a) => a.t < a.life);
+    for (const b of this.blasts) b.t += dt;
+    this.blasts = this.blasts.filter((b) => b.t < b.life);
+  }
+
+  /** The fireball bursts: a ring of fire, embers and smoke; everyone around takes splash damage and burns. */
+  private explode(x: number, y: number, profile: HandProfile, skip: number[]): void {
+    this.blasts.push({ x, y, t: 0, life: 0.35, radius: FIREBALL.radius, kind: 'fire' });
+    this.audio.play('fireball', 1);
+    this.audio.play('kill', 0.5);
+    this.effects.addShake(3);
+    this.effects.emit(x, y, 30, { colors: ['#ffffff', '#fff2a8', '#ffb347', '#ff8a3d', '#d0394a'], speed: 90, gravity: -20, max: 0.5 });
+    this.effects.emit(x, y, 14, { colors: ['#ffb347', '#ff5a1f'], speed: 40, gravity: -60, max: 1.1 });
+    this.effects.emit(x, y - 4, 10, { colors: ['#4a3a3a', '#2a2228', '#6a5a5a'], speed: 18, gravity: -25, max: 1.4 });
+    const alive = this.enemies.filter((e) => e.alive);
+    const splash = splashProfile(profile);
+    for (const t of splashTargets(x, y, alive.map((e) => ({ id: e.id, x: e.x, y: e.y - 6 })), FIREBALL.radius, skip)) {
+      const e = alive.find((en) => en.id === t.id)!;
+      if (e.alive && this.clearLine(x, y + 4, e.x, e.y)) this.hitEnemy(e, splash, Math.atan2(e.y - 6 - y, e.x - x));
+    }
+  }
+
+  /** An ice shard hit: a small frost nova chills everyone close, and a chilled target freezes solid. */
+  private frostHit(e: Enemy, chilled: boolean, profile: HandProfile): void {
+    this.blasts.push({ x: e.x, y: e.y - 6, t: 0, life: 0.3, radius: FROST_STAFF.novaRadius, kind: 'ice' });
+    this.effects.emit(e.x, e.y - 8, 12, { colors: ['#ffffff', '#bff8ff', '#7ff3ff'], speed: 55, max: 0.45 });
+    const freeze = e.alive ? freezeTime(chilled, e.freezeCd ?? 0, !!e.def.boss) : 0;
+    if (freeze > 0) {
+      e.frozen = freeze;
+      e.freezeCd = FROST_STAFF.cooldown;
+      if (e.state === 'windup' && !e.def.boss) { e.state = 'recover'; e.stateT = 0.3; }
+      this.audio.play('block', 0.8);
+      this.effects.text(e.x, e.y - 30, 'Eingefroren', '#bff8ff');
+    }
+    for (const t of splashTargets(e.x, e.y, this.enemies.filter((o) => o.alive).map((o) => ({ id: o.id, x: o.x, y: o.y })), FROST_STAFF.novaRadius, [e.id])) {
+      const o = this.enemies.find((en) => en.id === t.id)!;
+      o.status = applyElements(o.status, ['ice'], profile.power);
+      this.effects.emit(o.x, o.y - 8, 4, { colors: ['#ffffff', '#7ff3ff'], speed: 20, max: 0.4 });
+    }
+  }
+
+  /** An ice shard breaks on a wall into glittering splinters. */
+  private shatter(x: number, y: number, vx: number, vy: number): void {
+    this.blasts.push({ x, y, t: 0, life: 0.2, radius: 10, kind: 'ice' });
+    const back = Math.atan2(-vy, -vx);
+    for (let i = 0; i < 10; i++) {
+      const a = back + (Math.random() - 0.5) * 2.2, sp = 40 + Math.random() * 50;
+      this.effects.emit(x + Math.cos(a) * 2, y + Math.sin(a) * 2, 1, { colors: ['#ffffff', '#bff8ff', '#7ff3ff'], speed: sp * 0.3, gravity: 120, max: 0.5 });
+    }
+    this.audio.play('frost', 0.5);
   }
 
   /** No wall, column or crate between two points (feet height, where bodies collide). */
@@ -839,6 +900,7 @@ export class Game {
     if (e.ghosts.length && e.ghosts[0].t <= 0) e.ghosts = e.ghosts.filter((g) => g.t > 0);
     e.status.burn = Math.max(0, e.status.burn - dt);
     e.status.slow = Math.max(0, e.status.slow - dt);
+    e.freezeCd = Math.max(0, (e.freezeCd ?? 0) - dt);
     e.dotT += dt;
     if (e.dotT >= 1) {
       e.dotT = 0;
@@ -852,6 +914,15 @@ export class Game {
     }
     if (e.status.burn > 0 && Math.random() < 0.3) this.effects.emit(e.x, e.y - 6, 1, { colors: ['#fff2a8', '#ff8a3d'], speed: 10, gravity: -30, max: 0.5 });
     if (e.status.poison > 0 && Math.random() < 0.15) this.effects.emit(e.x, e.y - 6, 1, { colors: ['#e0ffd0', '#9bff5c'], speed: 8, gravity: -15, max: 0.6 });
+    // frozen solid: no moving, no attacking until the ice breaks
+    if ((e.frozen ?? 0) > 0) {
+      e.frozen = Math.max(0, e.frozen! - dt);
+      e.moving = false;
+      e.vx = 0; e.vy = 0;
+      if (Math.random() < 0.1) this.effects.emit(e.x + (Math.random() - 0.5) * 10, e.y - 6 - Math.random() * 8, 1, { colors: ['#ffffff', '#bff8ff'], speed: 4, max: 0.5 });
+      if (e.frozen === 0) { this.effects.emit(e.x, e.y - 8, 12, { colors: ['#ffffff', '#bff8ff', '#7ff3ff'], speed: 45, gravity: 100, max: 0.5 }); this.audio.play('frost', 0.4); }
+      return;
+    }
 
     this.moveBody(e, e.vx * dt, 0);
     this.moveBody(e, 0, e.vy * dt);
@@ -1233,6 +1304,7 @@ export class Game {
       if (glow) lights.push({ x: dr.x - cam.x, y: dr.y - 6 - cam.y, radius: glowRadius(glow.rank), color: glow.colors[1], strength: 0.8 + glow.rank * 0.1, flicker: 0.2, bloom: glow.rank >= 2 ? 0.5 : 0 });
     }
     for (const s of this.shots) if (s.kind === 'arrow' && s.profile.pierce > 0) lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: 26, color: '#fff3b0', strength: 0.8, flicker: 0 });
+    for (const b of this.blasts) lights.push({ x: b.x - cam.x, y: b.y - cam.y, radius: b.radius * (b.kind === 'fire' ? 2.5 : 1.6) * (1 - b.t / b.life), color: b.kind === 'fire' ? '#ff9a4a' : '#7ff3ff', strength: b.kind === 'fire' ? 1.6 : 0.9, flicker: 0 });
     for (const s of this.shots) if (s.kind !== 'arrow') lights.push({ x: s.x - cam.x, y: s.y - cam.y, radius: s.kind === 'shock' ? 44 : 34, color: s.kind === 'shock' ? '#bfe9ff' : s.kind === 'ice' ? '#7ff3ff' : s.kind === 'fire' ? '#ff8a3d' : '#b78aff', strength: 1.2, flicker: s.kind === 'shock' ? 0.5 : 0 });
     for (const a of this.arcs) {
       const end = a.points[a.points.length - 1];
@@ -1256,6 +1328,7 @@ export class Game {
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
     this.drawArcs(cam);
+    this.drawBlasts(cam);
     this.effects.drawParticles(c, cam.x, cam.y);
     this.effects.drawMotes(c, this.time, cam.x, cam.y);
     this.drawDust(cam);
@@ -1654,7 +1727,14 @@ export class Game {
     this.shadow(x, y, spriteSize(name).w);
     if (e.flash > 0) drawSpriteTinted(c, name, x, y, '#ffffff', 0.85, frame, e.flip);
     else if (e.state === 'windup') drawSpriteTinted(c, name, x, y, '#ff3040', 0.3 + 0.3 * Math.sin(this.time * 40), frame, e.flip);
-    else if (e.status.slow > 0) drawSpriteTinted(c, name, x, y, '#7ff3ff', 0.35, frame, e.flip);
+    else if ((e.frozen ?? 0) > 0) {
+      // frozen solid: a pale blue statue inside a glassy ice block
+      drawSpriteTinted(c, name, x, y, '#bff8ff', 0.7, 0, e.flip);
+      const { w: sw, h: sh } = spriteSize(name);
+      c.fillStyle = 'rgba(127,243,255,0.22)'; c.fillRect(Math.round(x - sw / 2) - 1, Math.round(y - sh) - 1, sw + 2, sh + 2);
+      c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillRect(Math.round(x - sw / 2), Math.round(y - sh), 1, Math.round(sh * 0.6)); c.fillRect(Math.round(x - sw / 2), Math.round(y - sh), Math.round(sw * 0.4), 1);
+      c.strokeStyle = 'rgba(191,248,255,0.8)'; c.strokeRect(Math.round(x - sw / 2) - 0.5, Math.round(y - sh) - 0.5, sw + 1, sh + 1);
+    } else if (e.status.slow > 0) drawSpriteTinted(c, name, x, y, '#7ff3ff', 0.35, frame, e.flip);
     else drawSprite(c, name, x, y, frame, e.flip);
     const { h } = spriteSize(name);
     if (e.state === 'windup' && !e.def.boss) this.text('!', x, y - h - 4, '#ff4d6a', 'center');
@@ -1699,10 +1779,85 @@ export class Game {
       c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
       return;
     }
-    c.fillStyle = s.kind === 'ice' ? '#bff8ff' : s.kind === 'fire' ? '#ffb347' : '#e0c8ff';
+    if (s.kind === 'fire') {
+      // a fireball: a flickering flame tail behind a round, white hot core
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      for (let i = 4; i >= 0; i--) {
+        const d = i * 3, size = 6 - i, wob = Math.sin(this.time * 30 + i * 2) * 1.2;
+        c.fillStyle = ['#fff2a8', '#ffb347', '#ff8a3d', '#ff5a1f', '#d0394a'][i];
+        c.globalAlpha = 1 - i * 0.16;
+        c.fillRect(Math.round(x - Math.cos(a) * d - Math.sin(a) * wob - size / 2), Math.round(y - Math.sin(a) * d + Math.cos(a) * wob - size / 2), size, size);
+      }
+      c.restore();
+      c.fillStyle = '#ffb347'; c.fillRect(Math.round(x) - 3, Math.round(y) - 2, 6, 4); c.fillRect(Math.round(x) - 2, Math.round(y) - 3, 4, 6);
+      c.fillStyle = '#fff2a8'; c.fillRect(Math.round(x) - 2, Math.round(y) - 1, 4, 2); c.fillRect(Math.round(x) - 1, Math.round(y) - 2, 2, 4);
+      c.fillStyle = '#ffffff'; c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+      return;
+    }
+    if (s.kind === 'ice') {
+      // an ice shard: a long pointed crystal along its flight, with a pale streak behind it
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = 'rgba(127,243,255,0.35)'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(x - Math.cos(a) * 18, y - Math.sin(a) * 18); c.lineTo(x, y); c.stroke();
+      c.restore();
+      c.save();
+      c.translate(Math.round(x), Math.round(y));
+      c.rotate(a);
+      c.fillStyle = '#2c8fbf'; c.fillRect(-7, -1, 9, 3);
+      c.fillStyle = '#7ff3ff'; c.fillRect(-6, -1, 10, 2); c.fillRect(4, 0, 2, 1);
+      c.fillStyle = '#ffffff'; c.fillRect(-2, -1, 5, 1);
+      c.restore();
+      c.lineWidth = 1;
+      return;
+    }
+    c.fillStyle = '#e0c8ff';
     c.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
     c.fillStyle = '#ffffff';
     c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+  }
+
+  /**
+   * Spell blasts on top of the darkness: the fireball explosion is a white hot core inside a ring of
+   * fire that grows and fades; the frost nova is a ring of ice crystals.
+   */
+  private drawBlasts(cam: { x: number; y: number }): void {
+    const c = this.ctx;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const b of this.blasts) {
+      const k = b.t / b.life;
+      const r = b.radius * (0.35 + 0.65 * (1 - Math.pow(1 - k, 2)));
+      const x = Math.round(b.x - cam.x), y = Math.round(b.y - cam.y);
+      if (b.kind === 'fire') {
+        const g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,255,230,${0.9 * (1 - k)})`);
+        g.addColorStop(0.35, `rgba(255,180,70,${0.75 * (1 - k)})`);
+        g.addColorStop(0.75, `rgba(255,90,30,${0.45 * (1 - k)})`);
+        g.addColorStop(1, 'rgba(208,57,74,0)');
+        c.fillStyle = g;
+        c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        // pixel flames on the edge of the ring
+        c.fillStyle = `rgba(255,200,90,${1 - k})`;
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2 + b.x;
+          c.fillRect(Math.round(x + Math.cos(a) * r) - 1, Math.round(y + Math.sin(a) * r * 0.8) - 1, 2, 2);
+        }
+      } else {
+        c.strokeStyle = `rgba(191,248,255,${0.8 * (1 - k)})`;
+        c.lineWidth = 1;
+        c.beginPath(); c.ellipse(x, y, r, r * 0.7, 0, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = `rgba(255,255,255,${1 - k})`;
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const px = Math.round(x + Math.cos(a) * r), py = Math.round(y + Math.sin(a) * r * 0.7);
+          // tiny snowflake crosses
+          c.fillRect(px - 1, py, 3, 1); c.fillRect(px, py - 1, 1, 3);
+        }
+      }
+    }
+    c.restore();
   }
 
   /** Lightning bolts glow on top of the darkness and flicker out. */
