@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-27 – Day 15h: play on the phone
+
+- Owner request: the game should be playable on a phone, with an attack button, a dash button and a button that works like a stick. Before, the page opened on a phone but there was no way to play, everything needed a keyboard and a mouse.
+- Move stick: a finger anywhere in the lower left starts it, the stick jumps to the finger and the knob follows it. A small push walks slowly, a full push runs. When no finger is on it, it rests in the corner as a glowing cyan ring.
+- Attack button (bottom right, orange ring): shows the item in the hand and a dark wedge while it reloads. Holding it attacks like holding the mouse button (a shield blocks, a potion is drunk once per tap). Aiming is automatic: the closest enemy in sight within 150 pixels, otherwise the way you walk.
+- Dash button (two chevrons): rolls in the walking direction, dark with a small bar while it recharges.
+- Also needed to really play: an "F" button for chests, loot, campfires and the gate (it glows gold when something is in reach), a backpack button and a settings button under the minimap, a tap on the minimap opens the map, a tap on a hotbar slot selects it, and an "X" in the corner of the map, the smith and the gate goes back. In menus and the backpack a finger works like the mouse (tap to choose, drag items); a second finger while dragging rotates the item.
+- On a phone the game fills the screen, the first touch asks for full screen and landscape, held upright the page asks you to turn the phone. Zooming and scrolling are turned off on the canvas. A real mouse switches back to the computer controls.
+- The layout and the math live in the new `src/logic/touch.ts` (`controlAt`, `stickVector`, `autoAimTarget`, button positions); `src/game/input.ts` turns fingers into stick, buttons and mouse. New unit tests in `tests/touch.test.ts`.
+- Checked in headless Chrome as a Pixel 5 in landscape with real touch events: start from the title, walk with the stick, attack while walking, dash, open and close the backpack, open and close the map, no page errors; held upright the turn hint shows.
+
+Metrics: no warnings before and after. JavaScript bundle 60.3 kB → 62.4 kB gzip.
+
 ## 2026-12-27 – Day 15g: status effects you can see on every enemy (#23)
 
 - Every core issue before #23 is done (#26 and #16 core parts, #28, #15, #10, #31), so today: #23. Before, a status only showed as a few lone sparks and a pale blue tint while slowed; you could not tell if a poisoned enemy had one stack or five, and a lightning hit left no mark at all.

@@ -14,4 +14,30 @@ body {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   cursor: default;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* phones held upright: ask to turn the phone */
+#turn {
+  display: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #turn {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    inset: 0;
+    background: #05040a;
+    color: #7ff3ff;
+    font: 12px "Press Start 2P", monospace;
+    line-height: 2;
+    text-align: center;
+    padding: 24px;
+    text-shadow: 0 0 8px #5bb8ff;
+  }
 }

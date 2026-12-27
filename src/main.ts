@@ -15,8 +15,11 @@ let game: Game | null = null;
 let pixelScale = 1;
 
 /** The canvas uses the real screen resolution so text and sprites stay sharp. */
+const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function fit(): void {
-  const scale = Math.max(1, Math.floor(Math.min(window.innerWidth / W, window.innerHeight / H)));
+  // phones fill the whole screen (any scale); on a computer whole steps keep the pixels even
+  const fill = Math.min(window.innerWidth / W, window.innerHeight / H);
+  const scale = coarse ? Math.max(0.5, fill) : Math.max(1, Math.floor(fill));
   const dpr = window.devicePixelRatio || 1;
   pixelScale = scale * dpr;
   canvas!.width = Math.round(W * pixelScale);
@@ -42,6 +45,14 @@ game.pixelScale = pixelScale;
 const unlockAudio = () => game?.audio.unlock();
 window.addEventListener('keydown', unlockAudio);
 window.addEventListener('mousedown', unlockAudio);
+window.addEventListener('touchstart', unlockAudio);
+// on a phone the first touch goes full screen and turns the game sideways where the browser allows it
+window.addEventListener('touchend', () => {
+  if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    .then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
+    .catch(() => undefined);
+}, { once: true });
 (window as unknown as { __items: unknown }).__items = { createItem };
 let last = performance.now();
 function frame(now: number): void {

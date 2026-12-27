@@ -30,6 +30,7 @@ import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
 import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, DROP_FLIGHT, dropFlight, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, trailRate, uniqueGlow, type Glow } from '../render/glitter';
 import { iconPixels, iconRow, outlineAlpha, outlineLook, particleRate, poisonPips, statusLight, statusLooks, ZAP_TIME, type StatusLook } from '../render/status';
+import { autoAimTarget, BACK_BOX, STICK, TOUCH_BUTTONS } from '../logic/touch';
 import { BONUS_TEXT, RARITIES, rarityRank, stormChance, UNIQUES } from '../logic/rarity';
 
 export const W = 384;
@@ -307,6 +308,8 @@ export class Game {
     this.updateSoundscape();
     this.audio.update();
     if (this.input.wasPressed('n') && this.scene !== 'title') { const v = this.audio.toggleVolume(); this.say(v === 0 ? 'Ton aus' : v < 1 ? 'Ton leise' : 'Ton an'); }
+    this.input.touchControls = this.scene === 'explore';
+    this.input.touchBack = this.input.touch.active && (this.scene === 'map' || this.scene === 'smith' || this.scene === 'gate');
     switch (this.scene) {
       case 'title': this.title.update(dt); this.updateTitle(); break;
       case 'explore': this.updateExplore(dt); break;
@@ -340,6 +343,7 @@ export class Game {
     if (this.scene === 'gate') this.renderGate();
     if (this.scene === 'settings') this.renderSettings();
     if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate' && this.scene !== 'settings') this.renderToast();
+    if (this.input.touch.active) this.renderTouch();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
     if (this.lootFlash.t > 0) {
       c.globalAlpha = Math.min(1, this.lootFlash.t / 0.45) * 0.45;
@@ -509,15 +513,21 @@ export class Game {
     if (this.input.wasPressed('escape')) { this.openSettings('explore'); return; }
     this.validateHands();
     const cam = this.camera();
-    p.aim = Math.atan2(this.input.mouse.y + cam.y - (p.y - 10), this.input.mouse.x + cam.x - p.x);
-    p.flip = Math.cos(p.aim) < 0;
+    const touch = this.input.touch;
+    if (!touch.active) p.aim = Math.atan2(this.input.mouse.y + cam.y - (p.y - 10), this.input.mouse.x + cam.x - p.x);
 
     let dx = 0, dy = 0;
     if (this.input.isDown('a', 'arrowleft')) dx -= 1;
     if (this.input.isDown('d', 'arrowright')) dx += 1;
     if (this.input.isDown('w', 'arrowup')) dy -= 1;
     if (this.input.isDown('s', 'arrowdown')) dy += 1;
+    // the move stick on a phone: a small push walks slowly, a full push runs
+    const stick = touch.stick;
+    const throttle = !dx && !dy && (stick.dx || stick.dy) ? Math.min(1, Math.hypot(stick.dx, stick.dy)) : 1;
+    if (!dx && !dy) { dx = stick.dx; dy = stick.dy; }
     const len = Math.hypot(dx, dy);
+    if (touch.active) p.aim = this.touchAim(len ? Math.atan2(dy, dx) : p.aim);
+    p.flip = Math.cos(p.aim) < 0;
     if (len) { p.dx = dx / len; p.dy = dy / len; }
     p.moving = len > 0;
     p.dashCd = Math.max(0, p.dashCd - dt);
@@ -532,8 +542,10 @@ export class Game {
     if (this.input.mouse.wheel) this.active = (this.active + this.input.mouse.wheel + HOTBAR) % HOTBAR;
     const held = handProfile(this.backpack, this.activeItem());
     // a shield blocks while the button is held
-    p.blocking = held.style === 'block' && this.input.mouse.down && !!this.activeItem();
-    let speed = p.blocking ? 40 : 75;
+    const useDown = touch.active ? touch.attackId !== null : this.input.mouse.down;
+    const useClicked = touch.active ? touch.attackPressed : this.input.mouse.clicked;
+    p.blocking = held.style === 'block' && useDown && !!this.activeItem();
+    let speed = (p.blocking ? 40 : 75) * throttle;
     let mx = len ? (dx / len) * speed : 0, my = len ? (dy / len) * speed : 0;
     if (p.dash > 0) { p.dash -= dt; speed = 230; mx = p.dx * speed; my = p.dy * speed; if (Math.random() < 0.6) this.effects.emit(p.x, p.y - 2, 1, { colors: ['#a9b0c8', '#4c4568'], speed: 5, max: 0.3 }); }
     this.moveBody(p, (mx + p.kx) * dt, 0);
@@ -544,7 +556,7 @@ export class Game {
 
     this.useCd = Math.max(0, this.useCd - dt);
     this.recoil = Math.max(0, this.recoil - dt);
-    if (this.input.mouse.down && held.style !== 'block') this.useActive(held.style === 'drink' ? this.input.mouse.clicked : true);
+    if (useDown && held.style !== 'block') this.useActive(held.style === 'drink' ? useClicked : true);
     this.updateSwings(dt);
     this.updateShots(dt);
 
@@ -572,6 +584,14 @@ export class Game {
     if (this.input.wasPressed('f', 'enter')) this.interact();
     if (this.input.wasPressed('e', 'tab', 'i')) this.openInventory('bag');
     if (this.input.wasPressed('m')) this.scene = 'map';
+  }
+
+  /** Auto aim on a phone: the closest enemy in sight, otherwise the way the player walks. */
+  private touchAim(fallback: number): number {
+    const p = this.player;
+    const near = this.enemies.filter((e) => e.alive && Math.abs(e.x - p.x) < 150 && Math.abs(e.y - p.y) < 150 && this.clearLine(p.x, p.y - 6, e.x, e.y - 6));
+    const target = autoAimTarget(p.x, p.y - 6, near.map((e) => ({ x: e.x, y: e.y - 6 })));
+    return target ? Math.atan2(target.y - (p.y - 10), target.x - p.x) : fallback;
   }
 
   private moveBody(body: { x: number; y: number }, dx: number, dy: number): boolean {
@@ -2214,7 +2234,68 @@ export class Game {
     if (held) this.text(itemLabel(held), W / 2, H - 28, this.rarityColor(held), 'center', 6);
     if (held && defOf(held).kind === 'ranged') { const arrows = arrowCount(this.backpack); this.text(`${arrows} Pfeile`, bx + HOTBAR * 22 + 6, H - 10, arrows ? '#c9cfdd' : '#ff4d6a', 'left', 6); }
     if (p.dashCd > 0) { c.fillStyle = '#4c4568'; c.fillRect(bx - 18, H - 8, 12, 3); c.fillStyle = '#7ff3ff'; c.fillRect(bx - 18, H - 8, Math.round(12 * (1 - p.dashCd / 0.75)), 3); }
-    if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  Esc Einstellungen', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
+    if (this.scene === 'explore' && this.time < 40 && this.input.touch.active) this.text('Links ziehen: laufen   Waffe: angreifen   >>: ausweichen', W / 2, 84, 'rgba(201,207,221,0.6)', 'center', 5);
+    else if (this.scene === 'explore' && this.time < 40) this.text('WASD laufen  1-5 wechseln  Klick benutzen  Leertaste ausweichen  E Rucksack  F Aktion  Esc Einstellungen', W / 2, H - 38, 'rgba(201,207,221,0.6)', 'center', 5);
+  }
+
+  /** Touch controls on a phone: move stick, attack, dash, action, backpack and settings, and a back button in menus. */
+  private renderTouch(): void {
+    const c = this.ctx;
+    if (this.input.touchBack) {
+      const b = BACK_BOX;
+      c.fillStyle = 'rgba(8,6,16,0.85)'; c.fillRect(b.x, b.y, b.w, b.h);
+      c.strokeStyle = '#ffd166'; c.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      this.text('X', b.x + b.w / 2, b.y + 13, '#ffd166', 'center');
+    }
+    if (this.scene !== 'explore') return;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
+    const ring = (x: number, y: number, r: number, color: string, down: boolean, glow = 0) => {
+      c.fillStyle = down ? 'rgba(40,30,60,0.75)' : 'rgba(8,6,16,0.45)';
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = color; c.globalAlpha = down ? 1 : 0.55 + glow * 0.3; c.lineWidth = 1;
+      c.beginPath(); c.arc(x, y, r - 0.5, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = (down ? 0.5 : 0.18) + glow * 0.15;
+      c.beginPath(); c.arc(x, y, r + 1.5, 0, Math.PI * 2); c.stroke();
+      c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    };
+    // move stick: rests in the corner, jumps to the finger when it lands
+    const s = this.input.touch.stick;
+    const held = s.id !== null;
+    const ox = held ? s.ox : STICK.home.x, oy = held ? s.oy : STICK.home.y;
+    ring(ox, oy, STICK.radius, '#7ff3ff', false, held ? 1 : 0);
+    const kx = held ? s.kx : ox, ky = held ? s.ky : oy;
+    ring(kx, ky, 10, '#bff8ff', held);
+    c.fillStyle = 'rgba(191,248,255,0.5)'; c.fillRect(Math.round(kx) - 2, Math.round(ky) - 2, 4, 4);
+    // attack: shows the item in the hand
+    const a = TOUCH_BUTTONS.attack;
+    const attacking = this.input.touch.attackId !== null;
+    ring(a.x, a.y, a.r, '#ff8a3d', attacking, pulse);
+    const item = this.activeItem();
+    if (item) this.drawIcon(item, a.x - 12, a.y - 12, 24, 24, 0);
+    else drawSprite(c, 'weapon_regular_sword', a.x, a.y + 9, 0);
+    if (this.useCd > 0) { const prof = handProfile(this.backpack, item); c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.moveTo(a.x, a.y); c.arc(a.x, a.y, a.r - 1, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, this.useCd / Math.max(0.01, prof.cooldown))); c.fill(); }
+    // dash: two chevrons, dark while it recharges
+    const d = TOUCH_BUTTONS.dash;
+    const ready = this.player.dashCd === 0;
+    ring(d.x, d.y, d.r, ready ? '#7ff3ff' : '#4c4568', this.player.dash > 0);
+    c.fillStyle = ready ? '#bff8ff' : '#6a7190';
+    for (const off of [-3, 2]) for (let i = 0; i < 4; i++) { c.fillRect(d.x + off + i, d.y - 4 + i, 2, 1); c.fillRect(d.x + off + i, d.y + 4 - i, 2, 1); }
+    if (!ready) { c.fillStyle = '#7ff3ff'; c.fillRect(d.x - 6, d.y + d.r - 3, Math.round(12 * (1 - this.player.dashCd / 0.75)), 1); }
+    // action: lights up gold when something can be used
+    const f = TOUCH_BUTTONS.action;
+    const prop = this.nearestProp();
+    const near = !!this.nearestDrop() || (!!prop && !(prop.kind === 'chest' && prop.opened));
+    ring(f.x, f.y, f.r, near ? '#ffd166' : '#8a8fa8', false, near ? pulse * 2 : 0);
+    this.text('F', f.x + 1, f.y + 4, near ? '#ffd166' : '#c9cfdd', 'center');
+    const bag = TOUCH_BUTTONS.bag;
+    ring(bag.x, bag.y, bag.r, '#b78aff', false);
+    drawSprite(c, 'backpack', bag.x, bag.y + 7, 0);
+    const g = TOUCH_BUTTONS.settings;
+    ring(g.x, g.y, g.r, '#8a8fa8', false);
+    c.fillStyle = '#c9cfdd';
+    for (const [x, y] of [[0, -4], [0, 4], [-4, 0], [4, 0], [-3, -3], [3, 3], [-3, 3], [3, -3]]) c.fillRect(g.x + x - 1, g.y + y - 1, 2, 2);
+    c.fillRect(g.x - 2, g.y - 2, 4, 4); c.fillStyle = '#0b0910'; c.fillRect(g.x - 1, g.y - 1, 2, 2);
   }
 
   private renderToast(): void {
