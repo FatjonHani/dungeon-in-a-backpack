@@ -102,8 +102,10 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/settings.ts` | Settings: volumes (all, music, effects), screen shake, damage numbers, loading saved settings |
 | `src/logic/run.ts` | The run loop: storage only at home, campfires, what death costs, the portal home |
 | `src/logic/rarity.ts` | Loot rarity: chances per floor and source, bonuses (damage, speed, crit, life steal, armor), unique effects of legendary and mythic weapons |
+| `src/logic/quest.ts` | Main quest: goal floor 100, legendary record 55, the player's deepest floor, record news and gauge positions |
 | `src/logic/loot.ts` | What chests, treasure chests, enemies and bosses drop |
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
+| `src/game/depth-gauge.ts` | Depth gauge from floor 1 to 100 with record crown, deepest floor marker and the current floor (title and HUD) |
 | `src/game/title.ts` | Title screen: neon letters, crystals, fairy dust and embers |
 | `src/render/neon.ts` | Pure pixel helpers for neon letters (glow palette, cracks, flicker), crystal colors, cluster shapes and pulse |
 | `src/render/effects.ts` | Lighting, particles, glitter motes, floating numbers, screen shake |

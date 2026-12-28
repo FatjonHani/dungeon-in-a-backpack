@@ -4,6 +4,8 @@ import { MENU_LABELS, titleRows, type MenuEntry } from '../logic/menu';
  * crystals, torches, fairy dust and embers.
  */
 import { drawSprite } from '../render/sprites';
+import { GOAL_FLOOR, LEGEND_RECORD, gaugeX } from '../logic/quest';
+import { drawDepthGauge } from './depth-gauge';
 import { hexToRgba, type Lighting, type Light } from '../render/effects';
 import { CRYSTALS, NEON, letterFlicker, stylizeMask, type CrystalRamp, type NeonPalette } from '../render/neon';
 import { art, FLOOR_TILES } from './art';
@@ -153,7 +155,7 @@ export class TitleScreen {
     this.glints = this.glints.filter((g) => g.life > 0);
   }
 
-  render(c: CanvasRenderingContext2D, lighting: Lighting, time: number, menu: MenuEntry[], selected: number, drawTorch: (x: number, y: number) => void): void {
+  render(c: CanvasRenderingContext2D, lighting: Lighting, time: number, menu: MenuEntry[], selected: number, drawTorch: (x: number, y: number) => void, bestFloor = 0): void {
     const W = this.width, H = this.height;
     if (!this.words) this.words = this.build();
     // ruin wall and floor
@@ -195,6 +197,12 @@ export class TitleScreen {
     this.drawMotes(c, time);
     for (const word of this.words) this.drawWord(c, word, time, pulse);
     this.drawGlints(c);
+    // the main quest: goal floor 100, the legendary record 55 and the player's deepest floor
+    const gx = W / 2 - 108, gw = 210;
+    drawDepthGauge(c, gx, 18, gw, bestFloor, null, time);
+    text(c, bestFloor ? `Du: Etage ${bestFloor}` : 'Du: noch nie unten', gx - 2, 10, '#7ff3ff', 5, 'left');
+    text(c, `Rekord: ${LEGEND_RECORD}`, gaugeX(LEGEND_RECORD, gx, gw), 10, '#ffd166', 5);
+    text(c, `Ziel: ${GOAL_FLOOR}`, gx + gw + 10, 10, '#ff6b88', 5, 'right');
     // menu
     // menu: arrow keys or W/S move the blinking arrows, Enter starts the selected entry
     const blink = 0.5 + 0.5 * Math.sin(time * 4);
@@ -287,9 +295,9 @@ export class TitleScreen {
   }
 }
 
-function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, color: string, size: number): void {
+function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, color: string, size: number, align: CanvasTextAlign = 'center'): void {
   c.font = `${size}px ${FONT}`;
-  c.textAlign = 'center';
+  c.textAlign = align;
   c.fillStyle = 'rgba(0,0,0,0.85)';
   c.fillText(value, Math.round(x) + 1, Math.round(y) + 1);
   c.fillStyle = color;

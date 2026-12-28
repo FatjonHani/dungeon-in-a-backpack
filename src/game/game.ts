@@ -1,3 +1,5 @@
+import { deepestAfter, recordMessage, recordNews } from '../logic/quest';
+import { drawDepthGauge } from './depth-gauge';
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
@@ -76,6 +78,8 @@ type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
 const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
+/** The player's deepest floor ever; kept apart from the save so a new game does not erase it. */
+const BEST_KEY = 'dungeon-in-a-backpack-best';
 const HOTBAR = 5;
 /** The item list next to the backpack shows 5 columns and 3 rows at a time and scrolls. */
 const LIST_COLS = 5;
@@ -99,6 +103,8 @@ export class Game {
   checkpoint = { x: 0, y: 0 };
   /** Deepest floor whose boss was beaten; the gate in the camp opens every floor down to one below it. */
   deepest = 0;
+  /** Deepest floor the player ever reached (the main quest goes to floor 100). */
+  bestFloor = 0;
   /** Selected floor in the gate menu. */
   gateIndex = 0;
   /** Selected row of the settings window and the scene it goes back to. */
@@ -157,6 +163,7 @@ export class Game {
 
   constructor(private ctx: CanvasRenderingContext2D, private input: Input) {
     try { this.hasSave = !!localStorage.getItem(SAVE_KEY); } catch { this.hasSave = false; }
+    try { this.bestFloor = Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0); } catch { this.bestFloor = 0; }
     this.effects.shakeEnabled = this.audio.settings.shake;
   }
 
@@ -238,6 +245,7 @@ export class Game {
       this.seed = data.seed;
       this.floor = data.floor;
       this.deepest = data.deepest ?? Math.max(0, data.floor - 1);
+      this.bestFloor = deepestAfter(Math.max(this.bestFloor, this.deepest), data.floor);
       this.enterFloor();
       this.player.gold = data.gold;
       this.player.maxHp = data.maxHp;
@@ -496,7 +504,7 @@ export class Game {
   }
 
   private renderTitle(): void {
-    this.title.render(this.ctx, this.lighting, this.time, titleMenu(this.hasSave), this.menuIndex, (x, y) => this.drawTorch(x, y));
+    this.title.render(this.ctx, this.lighting, this.time, titleMenu(this.hasSave), this.menuIndex, (x, y) => this.drawTorch(x, y), this.bestFloor);
   }
 
   // ---------------------------------------------------------------- explore
@@ -1237,8 +1245,18 @@ export class Game {
       this.audio.play('stairs');
       this.enterFloor();
       this.save();
-      this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`);
+      this.arrive();
     }
+  }
+
+  /** Arriving on a floor: names it, and celebrates a new deepest floor or the legendary record. */
+  private arrive(): void {
+    const news = recordNews(this.bestFloor, this.floor);
+    this.bestFloor = deepestAfter(this.bestFloor, this.floor);
+    try { localStorage.setItem(BEST_KEY, String(this.bestFloor)); } catch { /* storage may be unavailable */ }
+    if (news === 'none') { this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`); return; }
+    this.say(recordMessage(news, this.floor));
+    this.effects.glowBurst(this.player.x, this.player.y - 10, news === 'personal' ? ['#7ff3ff', '#3fd8ff', '#ffffff'] : ['#ffd166', '#fff2a8', '#ff2d55'], news === 'personal' ? 16 : 32);
   }
 
   private giveLoot(source: LootSource, at: { x: number; y: number }): void {
@@ -2205,6 +2223,9 @@ export class Game {
     c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(8, 8, Math.round(104 * Math.max(0, p.hp) / p.maxHp), 2);
     this.text(`${Math.max(0, Math.ceil(p.hp))}/${p.maxHp}`, 10, 23, '#ffffff', 'left', 6);
     this.text(`${p.gold}G`, 112, 23, '#ffd166', 'right', 6);
+    // the way to floor 100: legendary record, deepest floor and where the player is now
+    c.fillStyle = 'rgba(8,6,16,0.75)'; c.fillRect(4, 27, 112, 15);
+    drawDepthGauge(c, 9, 36, 96, this.bestFloor, this.floor === HUB_FLOOR ? null : this.floor, this.time);
     this.text(this.floor === HUB_FLOOR ? 'Lager' : `Etage ${this.floor}`, W - 6, 12, '#c9cfdd', 'right', 6);
     this.text(this.floor === HUB_FLOOR ? 'vor der Höhle' : BIOME_NAMES[this.dungeon.biome], W - 6, 21, this.dungeon.biome === 'ice' ? '#a9dcff' : this.dungeon.biome === 'lava' ? '#ff9a5a' : '#8a8fa8', 'right', 5);
     const boss = this.enemies.find((e) => e.alive && e.def.boss && e.aggro);
@@ -2887,7 +2908,7 @@ export class Game {
     this.enterFloor();
     this.save();
     this.audio.play('stairs');
-    this.say(`Etage ${this.floor}: ${BIOME_NAMES[this.dungeon.biome]}`);
+    this.arrive();
   }
 
   private renderGate(): void {

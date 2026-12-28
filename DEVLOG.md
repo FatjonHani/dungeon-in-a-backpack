@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-28 – Day 16: the way to floor 100 (#33 part 1)
+
+- Every other core issue is merged (#26 and #16 core parts, #28, #15, #10, #31, #23), so today the last core entry: #33 part 1. Before, nothing told the player what the dungeon is about; the scout only mentioned floor 100 in one line.
+- Depth gauge: a glowing line from floor 1 to floor 100. A gold crown with a soft glow marks the legendary record (floor 55, no hero went deeper), a pixel skull with a ruby glow marks the bottom (it turns gold once you reach it). The way you already went fills violet to cyan up to a small cyan arrow at your deepest floor, and a pulsing white-gold diamond shows the floor you stand on.
+- Title screen: the gauge sits above the logo with `Du: Etage X`, `Rekord: 55` over the crown and `Ziel: 100`.
+- HUD: the gauge sits under the health bar in the camp and on every floor.
+- Records: arriving deeper than ever before says `Etage X: neue Bestmarke!` with a cyan glow burst; going past floor 55 for the first time says `tiefer als jeder Held vor dir!` with a big gold and ruby burst, and floor 100 says you reached the bottom. The first floor of a new game is not a record.
+- The deepest floor is kept in its own storage key, so a new game does not erase it; an old save counts its floor and its deepest boss.
+- Pure rules in the new `src/logic/quest.ts` (`deepestAfter`, `depthFraction`, `gaugeX`, `recordNews`, `recordMessage`, `questLine`); the drawing in `src/game/depth-gauge.ts`. New unit tests in `tests/quest.test.ts`.
+- Checked in headless Chrome: title with deepest floor 7 and 55, camp, gate to floor 1, walking and the backpack, no page errors.
+- Still open in #33 (later list): hub NPCs with dialogues, quest board, milestone bosses and the story.
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 62.4 kB → 63.7 kB gzip.
+
 ## 2026-12-27 – Day 15h: play on the phone
 
 - Owner request: the game should be playable on a phone, with an attack button, a dash button and a button that works like a stick. Before, the page opened on a phone but there was no way to play, everything needed a keyboard and a mouse.
