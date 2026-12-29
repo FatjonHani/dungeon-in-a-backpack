@@ -17,7 +17,8 @@ import { battleLevel, fireLevel } from '../render/sound';
 import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, type MarkerSource, type Visibility } from '../logic/map';
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
-import { FIREBALL, FROST_STAFF, freezeTime, splashProfile, splashTargets, applyElements, armorValue, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, wornArmor, type HandProfile, type Status, type WornArmor } from '../logic/weapons';
+import { FIREBALL, FROST_STAFF, freezeTime, splashProfile, splashTargets, applyElements, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, type HandProfile, type Status } from '../logic/weapons';
+import { ARMOR_SLOTS, bestToWear, emptyEquipment, equip, fits, playerDefense, restoreEquipment, SLOT_NAMES, slotFor, unequip, wornItems, wornLook, type ArmorSlot, type Equipment, type WornLook } from '../logic/equipment';
 import { Effects, Lighting, type Light } from '../render/effects';
 import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
@@ -73,7 +74,9 @@ type Upgrade = { x: number; y: number; vx: number; vy: number; z: number; vz: nu
 type Arc = { points: Array<{ x: number; y: number }>; t: number; life: number };
 type Swing = { t: number; dur: number; angle: number; profile: HandProfile; hit: Set<number> };
 type InventoryMode = 'bag' | 'loot' | 'stash';
-type Drag = { item: Item; from: 'bag' | 'list'; rotation: number };
+type Drag = { item: Item; from: 'bag' | 'list' | 'equip'; rotation: number };
+/** The equipment window between the backpack and the list: armor slots on the left, the knight on the right. */
+const EQUIP_PANEL = { x: 148, y: 24, w: 76, h: 150 };
 
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
 const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
@@ -114,6 +117,8 @@ export class Game {
   private flow: Int16Array | null = null;
   private flowAt = -1;
   backpack = new Backpack();
+  /** Worn armor (#13): only what sits in these slots protects and shows on the knight. */
+  equipment: Equipment = emptyEquipment();
   stash: Item[] = [];
   enemies: Enemy[] = [];
   props: Prop[] = [];
@@ -146,6 +151,8 @@ export class Game {
   list: Item[] = [];
   drag: Drag | null = null;
   dragOrigin: { x: number; y: number; rotation: number } | null = null;
+  /** A slot that was just filled glows for a moment. */
+  equipFlash: { slot: ArmorSlot; t: number } = { slot: 'helmet', t: 0 };
   activeDrop: Drop | null = null;
   hasSave = false;
   /** Sound effects and music (Web Audio, starts after the first key press). */
@@ -173,6 +180,7 @@ export class Game {
     this.floor = HUB_FLOOR;
     this.deepest = 0;
     this.backpack = new Backpack();
+    this.equipment = { ...emptyEquipment(), helmet: createItem('helmet') };
     this.stash = [];
     this.player.gold = 0;
     this.player.maxHp = BASE_HP;
@@ -185,7 +193,6 @@ export class Game {
     this.backpack.place(createItem('arrows', 'iron', 10), 6, 0);
     this.backpack.place(potionA, 6, 2);
     this.backpack.place(potionB, 8, 2);
-    this.backpack.place(createItem('helmet'), 8, 0);
     this.backpack.place(createItem('ruby'), 0, 4);
     this.hotbar = [potionA.uid, dagger.uid, bow.uid, potionB.uid, null];
     this.active = 1;
@@ -231,7 +238,7 @@ export class Game {
     const data = {
       seed: this.seed, floor: this.floor, gold: this.player.gold, maxHp: this.player.maxHp,
       bag: { w: this.backpack.width, h: this.backpack.height, items: this.backpack.placements.map((p) => ({ ...p.item, x: p.x, y: p.y })) },
-      hotbar: this.hotbar.map(index), active: this.active,
+      hotbar: this.hotbar.map(index), active: this.active, worn: this.equipment,
       stash: this.stash, checkpoint: this.checkpoint, deepest: this.deepest,
     };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); this.hasSave = true; } catch { /* storage may be unavailable */ }
@@ -254,6 +261,7 @@ export class Game {
       for (const it of data.bag.items) this.backpack.place(this.revive(it), it.x, it.y);
       this.hotbar = Array.from({ length: HOTBAR }, (_, k) => { const i = data.hotbar?.[k] ?? -1; return i >= 0 ? this.backpack.placements[i]?.item.uid ?? null : null; });
       this.active = data.active ?? 0;
+      this.loadEquipment(data.worn);
       this.stash = data.stash.map((it: Item) => this.revive(it));
       this.checkpoint = data.checkpoint;
       this.player.x = data.checkpoint.x;
@@ -262,6 +270,22 @@ export class Game {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Puts the saved armor back on; a save from before the armor slots wears the best armor from the backpack. */
+  private loadEquipment(saved: Record<string, Item | null> | undefined): void {
+    if (saved) {
+      const revived = Object.fromEntries(Object.entries(saved).map(([k, it]) => [k, it ? this.revive(it) : null]));
+      const { equipment, rest } = restoreEquipment(revived);
+      this.equipment = equipment;
+      for (const it of rest) if (!this.backpack.autoPlace(it)) this.stash.push(it);
+      return;
+    }
+    this.equipment = emptyEquipment();
+    for (const it of bestToWear(this.backpack.items())) {
+      this.backpack.remove(it.uid);
+      this.equipment = equip(this.equipment, it)!.equipment;
     }
   }
 
@@ -309,6 +333,7 @@ export class Game {
   update(dt: number): void {
     this.time += dt;
     this.toast.life -= dt;
+    this.equipFlash.t -= dt;
     if (this.freeze > 0) { this.freeze -= dt; this.input.endFrame(); return; }
     this.effects.update(dt);
     this.lootFlash.t = Math.max(0, this.lootFlash.t - dt);
@@ -1170,7 +1195,7 @@ export class Game {
     if (e.def.boss) { this.effects.addShake(5); this.effects.emit(e.x, e.y, 30, { colors: ['#c9cfdd', '#6a7190', '#3a3350'], speed: 80, max: 0.5 }); }
     if (dist > e.def.reach + 8 || p.iframes > 0 || p.dash > 0 || !this.clearLine(e.x, e.y - 4, p.x, p.y - 4)) return;
     const angleToEnemy = Math.atan2(e.y - p.y, e.x - p.x);
-    const result = damageToPlayer(e.damage, armorValue(this.backpack), p.blocking, p.aim, angleToEnemy);
+    const result = damageToPlayer(e.damage, playerDefense(this.equipment, this.activeItem()), p.blocking, p.aim, angleToEnemy);
     p.hp -= result.damage;
     p.iframes = 0.6;
     const push = result.blocked ? 60 : 140;
@@ -1317,7 +1342,8 @@ export class Game {
   private respawn(): void {
     const p = this.player;
     const lost = p.gold - goldAfterDeath(p.gold);
-    const items = this.backpack.placements.length;
+    const items = this.backpack.placements.length + wornItems(this.equipment).length;
+    this.equipment = emptyEquipment();
     p.gold -= lost;
     p.kx = p.ky = 0;
     p.iframes = 1.5;
@@ -1399,7 +1425,7 @@ export class Game {
     const lights: Light[] = [{ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 120, color: look.playerLight, strength: 0.6 }];
     const held = this.activeItem();
     if (held && defOf(held).element === 'shock') lights.push({ x: p.x + Math.cos(p.aim) * 6 - cam.x, y: p.y - 26 - cam.y, radius: 26, color: '#bfe9ff', strength: 0.9, flicker: 0.35 });
-    const shine = bestShine(wornArmor(this.backpack));
+    const shine = bestShine(wornLook(this.equipment));
     if (shine) lights.push({ x: p.x - cam.x, y: p.y - 10 - cam.y, radius: 22, color: TIERS[shine].color, strength: 0.5, flicker: 0.15 });
     for (const t of d.torches) lights.push({ x: t.x * T + 8 - cam.x, y: t.y * T + 4 - cam.y, radius: 92, color: torchLight(look, this.flame), strength: 1.1, flicker: 0.3, bloom: 0.8 });
     for (const cr of crystals) {
@@ -1692,7 +1718,7 @@ export class Game {
     const behind = Math.sin(p.aim) < -0.3;
     if (behind) this.drawHands(x, y);
     const name = art(p.hurt > 0 ? 'heroHit' : p.moving ? 'heroRun' : 'heroIdle');
-    const worn = wornArmor(this.backpack);
+    const worn = wornLook(this.equipment);
     if (p.hurt > 0) drawSpriteTinted(c, name, x, y, '#ff4d6a', 0.5, this.time * 8, p.flip);
     else if (worn.helmet || worn.body) {
       // helmet and chest armor repaint the knight's metal in their material
@@ -2374,6 +2400,57 @@ export class Game {
     return -1;
   }
 
+  private equipSlotRect(index: number): { x: number; y: number; s: number } {
+    return { x: EQUIP_PANEL.x + 5, y: EQUIP_PANEL.y + 22 + index * 30, s: 22 };
+  }
+
+  private equipSlotAt(x: number, y: number): ArmorSlot | null {
+    for (let i = 0; i < ARMOR_SLOTS.length; i++) { const r = this.equipSlotRect(i); if (x >= r.x && x < r.x + r.s && y >= r.y && y < r.y + r.s) return ARMOR_SLOTS[i]; }
+    return null;
+  }
+
+  private overEquip(x: number, y: number): boolean {
+    return inBox(EQUIP_PANEL, x, y);
+  }
+
+  /**
+   * Puts an item on (it was already taken out of the backpack or the list). What was worn before goes
+   * to `origin` in the backpack, else any free spot, else the list. In the plain backpack the list
+   * throws items away, so there the swap is refused instead. Returns false when nothing changed.
+   */
+  private wear(item: Item, origin: { x: number; y: number } | null): boolean {
+    const result = equip(this.equipment, item);
+    if (!result) { this.say('Das kann man nicht anziehen'); return false; }
+    const old = result.replaced;
+    if (old) {
+      old.rotation = 0;
+      const stowed = (origin && this.backpack.place(old, origin.x, origin.y)) || this.backpack.autoPlace(old);
+      if (!stowed) {
+        if (this.invMode === 'bag') { this.say('Kein Platz für das alte Teil'); return false; }
+        this.list.push(old);
+        this.resortList();
+      }
+    }
+    item.rotation = 0;
+    this.equipment = result.equipment;
+    this.equipFlash = { slot: slotFor(item)!, t: 0.5 };
+    this.audio.play('block');
+    return true;
+  }
+
+  /** Takes armor off into the backpack (or the list when the backpack is full and the list keeps it). */
+  private takeOff(slot: ArmorSlot): void {
+    const item = this.equipment[slot];
+    if (!item) return;
+    if (!this.backpack.autoPlace(item)) {
+      if (this.invMode === 'bag') { this.say('Kein Platz im Rucksack'); return; }
+      this.list.push(item);
+      this.resortList();
+    }
+    this.equipment = unequip(this.equipment, slot).equipment;
+    this.audio.play('menu');
+  }
+
   private updateInventory(): void {
     const m = this.input.mouse;
     const bag = this.backpack;
@@ -2397,6 +2474,13 @@ export class Game {
       }
       const slot = this.slotAt(m.x, m.y);
       if (slot >= 0) { this.hotbar[slot] = null; return; }
+      const worn = this.equipSlotAt(m.x, m.y);
+      if (worn) {
+        const item = this.equipment[worn];
+        if (item && m.shift) this.takeOff(worn);
+        else if (item) { this.equipment = unequip(this.equipment, worn).equipment; this.drag = { item, from: 'equip', rotation: 0 }; }
+        return;
+      }
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
       const placed = fx >= 0 && fy >= 0 ? bag.itemAt(fx, fy) : undefined;
       const quick = m.shift && this.invMode !== 'bag';
@@ -2430,9 +2514,21 @@ export class Game {
       }
     }
     if (m.rightClicked) {
+      // right click: drink a potion, put armor on, take worn armor off
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
-      const placed = bag.itemAt(fx, fy);
-      if (placed && defOf(placed.item).kind === 'potion') this.drink(placed.item);
+      const placed = fx >= 0 && fy >= 0 ? bag.itemAt(fx, fy) : undefined;
+      const worn = this.equipSlotAt(m.x, m.y);
+      const index = this.listIndexAt(m.x, m.y);
+      if (worn) this.takeOff(worn);
+      else if (placed && defOf(placed.item).kind === 'potion') this.drink(placed.item);
+      else if (placed && slotFor(placed.item)) {
+        bag.remove(placed.item.uid);
+        if (!this.wear(placed.item, { x: placed.x, y: placed.y })) bag.place(placed.item, placed.x, placed.y);
+      } else if (index >= 0 && slotFor(this.list[index])) {
+        const item = this.list.splice(index, 1)[0];
+        if (!this.wear(item, null)) this.list.splice(index, 0, item);
+        this.resortList();
+      }
     }
     for (let i = 0; i < HOTBAR; i++) {
       if (!this.input.wasPressed(`${i + 1}`)) continue;
@@ -2453,10 +2549,16 @@ export class Game {
     const m = this.input.mouse;
     const slot = this.slotAt(m.x, m.y);
     const putBack = () => {
-      if (drag.from === 'bag' && this.dragOrigin) { item.rotation = this.dragOrigin.rotation; bag.place(item, this.dragOrigin.x, this.dragOrigin.y); }
+      if (drag.from === 'equip') this.equipment = equip(this.equipment, item)!.equipment;
+      else if (drag.from === 'bag' && this.dragOrigin) { item.rotation = this.dragOrigin.rotation; bag.place(item, this.dragOrigin.x, this.dragOrigin.y); }
       else this.list.push(item);
     };
-    if (slot >= 0) {
+    const target = this.equipSlotAt(m.x, m.y) ?? (this.overEquip(m.x, m.y) ? slotFor(item) : null);
+    if (this.overEquip(m.x, m.y)) {
+      // onto a slot or anywhere on the knight: wear it in its own slot
+      if (!target || !fits(item, target)) { putBack(); this.say(slotFor(item) ? 'Gehört in einen anderen Platz' : 'Das kann man nicht anziehen'); }
+      else if (!this.wear(item, drag.from === 'bag' ? this.dragOrigin : null)) putBack();
+    } else if (slot >= 0) {
       putBack();
       if (!this.holdable(item)) this.say('Das kann man nicht halten');
       else if (!bag.find(item.uid) && !bag.autoPlace(item)) this.say('Erst in den Rucksack packen');
@@ -2466,8 +2568,8 @@ export class Game {
         this.assignHotbar(slot, item);
       }
     } else {
-      const target = this.dropTarget();
-      if (target && bag.placeStacked(item, target.x, target.y)) { /* placed or stacked onto the arrows in the backpack */ }
+      const spot = this.dropTarget();
+      if (spot && bag.placeStacked(item, spot.x, spot.y)) { /* placed or stacked onto the arrows in the backpack */ }
       else if (this.overList()) this.list.push(item);
       else putBack();
     }
@@ -2592,6 +2694,7 @@ export class Game {
       if (item) this.drawIcon(item, r.x + 2, r.y + 2, r.s - 4, r.s - 4, 0);
       this.text(`${i + 1}`, r.x + 2, r.y + 7, '#ffffff', 'left', 5);
     }
+    this.renderEquipment();
     const listName = this.invMode === 'loot' ? 'Gefunden' : this.invMode === 'stash' ? 'Lager' : 'Ablegen';
     const m0 = this.input.mouse;
     c.fillStyle = 'rgba(20,16,32,0.9)'; c.fillRect(228, 84, W - 236, H - 118);
@@ -2627,7 +2730,7 @@ export class Game {
       if (item.count > 1) this.text(`${item.count}`, s.x + s.s - 2, s.y + s.s - 2, '#ffffff', 'right', 6);
     });
     const held = handProfile(bag, this.activeItem());
-    this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  In der Hand ${held.damage} Schaden  Rüstung ${armorValue(bag)}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
+    this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  In der Hand ${held.damage} Schaden  Rüstung ${playerDefense(this.equipment, this.activeItem())}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
     this.text(this.invMode === 'bag' ? 'Ziehen: verschieben  Maus auf Item + 1-5: Leiste  R: drehen' : 'Ziehen  Shift+Klick: schnell packen  1-5: Leiste  R: drehen', 8, H - 6, 'rgba(201,207,221,0.7)', 'left', 6);
     c.fillStyle = '#5a3a26'; c.fillRect(W - 66, 6, 60, 14);
     this.text('Fertig', W - 36, 16, '#ffffff', 'center', 6);
@@ -2648,9 +2751,82 @@ export class Game {
     } else {
       const fx = Math.floor((m.x - o.x) / fine), fy = Math.floor((m.y - o.y) / fine);
       const slotHover = this.slotAt(m.x, m.y);
-      const hovered = bag.itemAt(fx, fy)?.item ?? this.list[this.listIndexAt(m.x, m.y)] ?? (slotHover >= 0 ? this.slotItem(slotHover) : undefined);
+      const wornHover = this.equipSlotAt(m.x, m.y);
+      const hovered = bag.itemAt(fx, fy)?.item ?? this.list[this.listIndexAt(m.x, m.y)] ?? (slotHover >= 0 ? this.slotItem(slotHover) : undefined) ?? (wornHover ? this.equipment[wornHover] ?? undefined : undefined);
       if (hovered) this.tooltip(hovered, m.x, m.y);
     }
+  }
+
+  /**
+   * The equipment window: a dark framed panel with the armor slots on the left and the knight large on
+   * the right, standing in a soft light on a small glowing pedestal. Worn armor shows on him at once.
+   */
+  private renderEquipment(): void {
+    const c = this.ctx;
+    const P = EQUIP_PANEL;
+    const m = this.input.mouse;
+    c.fillStyle = 'rgba(14,10,26,0.92)'; c.fillRect(P.x, P.y, P.w, P.h);
+    c.strokeStyle = '#4c4568'; c.strokeRect(P.x + 0.5, P.y + 0.5, P.w - 1, P.h - 1);
+    // a thin gold line on the top edge, brighter in the middle
+    c.fillStyle = '#ffd166'; c.globalAlpha = 0.5; c.fillRect(P.x + 8, P.y, P.w - 16, 1); c.globalAlpha = 1;
+    this.text('Ausrüstung', P.x + P.w / 2, P.y + 11, '#ffd166', 'center', 6);
+    // the knight: a cold light behind him, a pedestal with a glowing rim, armor in its material
+    const kx = P.x + 53, ky = P.y + 116;
+    const look = wornLook(this.equipment);
+    const shine = bestShine(look);
+    const glowColor = shine ? TIERS[shine].color : '#7ff3ff';
+    const halo = c.createRadialGradient(kx, ky - 40, 2, kx, ky - 40, 40);
+    halo.addColorStop(0, glowColor + '55'); halo.addColorStop(1, glowColor + '00');
+    c.fillStyle = halo; c.fillRect(kx - 26, ky - 84, 52, 84);
+    c.fillStyle = '#241c36'; c.fillRect(kx - 20, ky - 1, 40, 6);
+    c.fillStyle = '#3a3052'; c.fillRect(kx - 18, ky - 3, 36, 3);
+    c.fillStyle = glowColor; c.globalAlpha = 0.45 + 0.25 * Math.sin(this.time * 3); c.fillRect(kx - 18, ky - 3, 36, 1); c.globalAlpha = 1;
+    const name = art('heroIdle');
+    const frame = this.time * 6;
+    if (look.helmet || look.body) {
+      const { h } = spriteSize(name);
+      const split = h >= 28 ? h - 6 : Math.round(h / 2);
+      drawSpriteMetal(c, name, kx, ky - 2, look.helmet && TIERS[look.helmet].ramp, look.body && TIERS[look.body].ramp, split, frame, false, 3);
+    } else drawSprite(c, name, kx, ky - 2, frame, false, 3);
+    // gold and diamond armor glitters on the big knight too
+    if (shine) for (let k = 0; k < 3; k++) {
+      const t = (this.time * 0.7 + k * 0.37) % 1;
+      const sx = kx - 14 + ((k * 37 + Math.floor(this.time * 0.7 + k * 0.37) * 13) % 28), sy = ky - 72 + ((k * 23 + Math.floor(this.time * 0.7 + k * 0.37) * 17) % 60);
+      c.globalAlpha = Math.sin(t * Math.PI);
+      c.fillStyle = '#ffffff'; c.fillRect(sx, sy, 1, 1);
+      c.fillStyle = TIERS[shine].color; c.fillRect(sx - 1, sy, 1, 1); c.fillRect(sx + 1, sy, 1, 1); c.fillRect(sx, sy - 1, 1, 1); c.fillRect(sx, sy + 1, 1, 1);
+      c.globalAlpha = 1;
+    }
+    // the slots: the worn item in its rarity frame, or a faint outline of what belongs there
+    ARMOR_SLOTS.forEach((slot, i) => {
+      const r = this.equipSlotRect(i);
+      const item = this.equipment[slot];
+      const hover = !this.drag && m.x >= r.x && m.x < r.x + r.s && m.y >= r.y && m.y < r.y + r.s;
+      const wanted = this.drag && fits(this.drag.item, slot);
+      c.fillStyle = wanted ? '#1d3524' : '#2a2537'; c.fillRect(r.x, r.y, r.s, r.s);
+      c.strokeStyle = wanted ? '#6be07a' : item ? this.rarityColor(item) : hover ? '#ffd166' : '#6a7190';
+      if (wanted) c.globalAlpha = 0.6 + 0.4 * Math.sin(this.time * 8);
+      c.strokeRect(r.x + 0.5, r.y + 0.5, r.s - 1, r.s - 1);
+      c.globalAlpha = 1;
+      if (item) this.drawIcon(item, r.x + 2, r.y + 2, r.s - 4, r.s - 4, 0);
+      else {
+        c.globalAlpha = 0.22;
+        drawSprite(c, art(slot === 'helmet' ? 'helmet' : 'armor'), r.x + r.s / 2, r.y + r.s - 4);
+        c.globalAlpha = 1;
+      }
+      if (this.equipFlash.slot === slot && this.equipFlash.t > 0) {
+        c.fillStyle = '#ffffff'; c.globalAlpha = this.equipFlash.t; c.fillRect(r.x, r.y, r.s, r.s); c.globalAlpha = 1;
+      }
+      this.text(SLOT_NAMES[slot], r.x + r.s / 2, r.y + r.s + 6, item ? '#c9cfdd' : '#6a7190', 'center', 5);
+    });
+    // armor number with a small shield icon
+    const def = playerDefense(this.equipment, this.activeItem());
+    const ax = P.x + 6, ay = P.y + P.h - 30;
+    c.fillStyle = '#a0c8ff'; c.fillRect(ax, ay, 7, 6); c.fillRect(ax + 1, ay + 6, 5, 1); c.fillRect(ax + 2, ay + 7, 3, 1);
+    c.fillStyle = '#e8f4ff'; c.fillRect(ax + 1, ay + 1, 2, 2);
+    this.text(`Rüstung ${def}`, ax + 11, ay + 6, '#a0c8ff', 'left', 6);
+    this.text('Rechtsklick:', P.x + P.w / 2, P.y + P.h - 13, '#6a7190', 'center', 5);
+    this.text('an / aus', P.x + P.w / 2, P.y + P.h - 5, '#6a7190', 'center', 5);
   }
 
   private drawIcon(item: Item, x: number, y: number, w: number, h: number, rotation: number): void {
@@ -2711,7 +2887,9 @@ export class Game {
     if (def.damage) lines.push([`Schaden ${profile.damage}  alle ${profile.cooldown}s`, '#ffb3a0']);
     if (profile.style === 'swing' || profile.style === 'thrust') lines.push([`Reichweite ${profile.reach}  Rückstoß ${profile.knockback}`, '#c9cfdd']);
     if (profile.pierce > 0) lines.push([`Pfeile durchschlagen ${profile.pierce} Gegner`, '#fff3b0']);
-    if (def.defense) lines.push([`Rüstung +${itemDefense(item)}`, '#a0c8ff']);
+    if (def.defense) lines.push([`Rüstung +${itemDefense(item)}${def.id === 'shield' ? ' in der Hand' : ''}`, '#a0c8ff']);
+    const slot = slotFor(item);
+    if (slot) lines.push([this.equipment[slot] === item ? 'Angezogen' : 'Schützt nur angezogen: Rechtsklick', this.equipment[slot] === item ? '#6be07a' : '#ffd166']);
     if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
     for (const sk of item.sockets ?? []) lines.push([`Eingesetzt: ${gemName(sk)}`, elementColor(ITEMS[sk.defId].element!)]);
@@ -3195,7 +3373,7 @@ function elementColor(element: string): string {
 }
 
 /** The brightest gold or diamond piece the player wears, if any. */
-function bestShine(worn: WornArmor): Tier | null {
+function bestShine(worn: WornLook): Tier | null {
   if (worn.helmet === 'diamond' || worn.body === 'diamond') return 'diamond';
   if (worn.helmet === 'gold' || worn.body === 'gold') return 'gold';
   return null;

@@ -1,36 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { Backpack } from '../src/logic/backpack';
 import { createItem, TIERS } from '../src/logic/items';
-import { armorValue, wornArmor } from '../src/logic/weapons';
+import { emptyEquipment, equip, equipmentDefense, wornLook } from '../src/logic/equipment';
 import { recolorMetal } from '../src/render/recolor';
 
 describe('armor tiers', () => {
   it('gives more armor for better materials', () => {
-    const values = (['iron', 'silver', 'gold', 'diamond'] as const).map((tier) => {
-      const bag = new Backpack();
-      bag.place(createItem('armor', tier), 0, 0);
-      return armorValue(bag);
-    });
+    const values = (['iron', 'silver', 'gold', 'diamond'] as const).map((tier) => equipmentDefense({ ...emptyEquipment(), body: createItem('armor', tier) }));
     expect(values).toEqual([...values].sort((a, b) => a - b));
     expect(new Set(values).size).toBe(4);
   });
 
-  it('wears nothing with an empty backpack', () => {
-    expect(wornArmor(new Backpack())).toEqual({ helmet: null, body: null });
+  it('wears nothing at the start', () => {
+    expect(wornLook(emptyEquipment())).toEqual({ helmet: null, body: null });
   });
 
-  it('wears the best helmet and the best chest armor', () => {
-    const bag = new Backpack();
-    bag.place(createItem('helmet', 'gold'), 0, 0);
-    bag.place(createItem('helmet', 'silver'), 2, 0);
-    bag.place(createItem('armor', 'silver'), 0, 2);
-    expect(wornArmor(bag)).toEqual({ helmet: 'gold', body: 'silver' });
+  it('shows the worn helmet and chest armor', () => {
+    expect(wornLook({ helmet: createItem('helmet', 'gold'), body: createItem('armor', 'silver') })).toEqual({ helmet: 'gold', body: 'silver' });
   });
 
-  it('does not count a shield as worn armor', () => {
-    const bag = new Backpack();
-    bag.place(createItem('shield', 'diamond'), 0, 0);
-    expect(wornArmor(bag)).toEqual({ helmet: null, body: null });
+  it('does not wear a shield', () => {
+    expect(equip(emptyEquipment(), createItem('shield', 'diamond'))).toBeNull();
   });
 
   it('gives every material its own colour ramp', () => {

@@ -3,7 +3,8 @@ import { Backpack } from '../src/logic/backpack';
 import { ENEMIES, scaleEnemy, type EnemyId } from '../src/logic/combat';
 import { createItem, ITEMS } from '../src/logic/items';
 import { createRng } from '../src/logic/rng';
-import { angleDiff, applyElements, armorValue, arrowCount, CHAIN, chainProfile, chainTargets, interruptsWindup, damageToPlayer, handProfile, meleeHits, PIERCE_FALLOFF, pierceProfile, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
+import { angleDiff, applyElements, arrowCount, CHAIN, chainProfile, chainTargets, interruptsWindup, damageToPlayer, handProfile, meleeHits, PIERCE_FALLOFF, pierceProfile, rollHit, statusDps, takeArrow } from '../src/logic/weapons';
+import { emptyEquipment, playerDefense } from '../src/logic/equipment';
 
 describe('hand profiles', () => {
   it('fights with fists when the hand is empty', () => {
@@ -81,11 +82,10 @@ describe('damage', () => {
     expect(fromBehind.blocked).toBe(false);
   });
 
-  it('counts armor from the whole backpack', () => {
-    const bag = new Backpack();
-    bag.place(createItem('helmet'), 0, 0);
-    bag.place(createItem('shield', 'gold'), 2, 0);
-    expect(armorValue(bag)).toBe(1 + 5);
+  it('counts worn armor and a shield in the hand', () => {
+    const worn = { ...emptyEquipment(), helmet: createItem('helmet') };
+    expect(playerDefense(worn, createItem('shield', 'gold'))).toBe(1 + 5);
+    expect(playerDefense(worn, createItem('sword'))).toBe(1);
   });
 });
 

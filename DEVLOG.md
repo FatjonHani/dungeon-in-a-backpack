@@ -2,6 +2,20 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-29 – Day 17: armor window with slots like Minecraft (#13 part 1)
+
+- Every core issue is merged, so today the first entry of the later list: #13. Before, every helmet and chest armor anywhere in the backpack protected you and the best one showed on the knight; there was no place to really put armor on.
+- New equipment window between the backpack and the list: the knight stands large (three times his size) on a small pedestal with a glowing rim and a soft light behind him, the slots "Kopf" and "Brust" sit next to him. An empty slot shows a faint outline of what belongs there. Gold and diamond armor makes the light gold or icy and lets the big knight glitter.
+- One item per slot. Armor only protects while it is worn there, not while it lies in the backpack. What is worn shows on the knight right away, in the window and in the dungeon.
+- Putting armor on: drag it onto its slot or anywhere on the knight, or right click it in the backpack or the list. The old piece goes back to the spot of the new one, otherwise into any free spot. While dragging, the matching slot pulses green, and a filled slot flashes white. Taking it off: drag it out, right click the slot, or Shift click it.
+- The shield is not worn: it now gives its armor only while it is the item in the hand (and still blocks with the mouse button held). The tooltip says "in der Hand" for the shield and "Schützt nur angezogen: Rechtsklick" or "Angezogen" for armor.
+- Dying also costs the worn armor; the portal home keeps it on. A new game starts with the iron helmet on. Old saves put the best helmet and chest armor from the backpack on, so nobody loses protection by updating.
+- Pure rules in the new `src/logic/equipment.ts` (`slotFor`, `fits`, `equip`, `unequip`, `equipmentDefense`, `playerDefense`, `wornLook`, `restoreEquipment`, `bestToWear`); `armorValue` and `wornArmor` (backpack based) are gone. New unit tests in `tests/equipment.test.ts`, armor tests in `tests/armor.test.ts`, `tests/weapons.test.ts` and `tests/rarity.test.ts` now use worn armor.
+- Checked in headless Chrome: walking in the camp, the backpack with the window, wearing gold chest armor by right click, dragging the helmet out, dragging a diamond helmet onto the knight, saving and loading, dying; no page errors.
+- Still open in #13 (part 2): legs and boots as new items with pixel art in all four materials, and their two slots.
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 63.7 kB → 65.5 kB gzip.
+
 ## 2026-12-28 – Day 16: the way to floor 100 (#33 part 1)
 
 - Every other core issue is merged (#26 and #16 core parts, #28, #15, #10, #31, #23), so today the last core entry: #33 part 1. Before, nothing told the player what the dungeon is about; the scout only mentioned floor 100 in one line.
