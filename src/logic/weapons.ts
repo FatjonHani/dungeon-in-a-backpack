@@ -1,5 +1,5 @@
 import { Backpack } from './backpack';
-import { defOf, TIER_ORDER, TIERS, type Element, type Item, type Tier } from './items';
+import { defOf, TIERS, type Element, type Item } from './items';
 import type { Rng } from './rng';
 import { comboFor, elementPower } from './gems';
 import { bonusTotal, UNIQUES, uniquePower, type Unique } from './rarity';
@@ -85,16 +85,6 @@ export function handProfile(backpack: Backpack, item: Item | undefined): HandPro
   return { ...FISTS, style: 'none', damage: 0 };
 }
 
-/** Armor from everything in the backpack (worn passively). */
-export function armorValue(backpack: Backpack): number {
-  let armor = 0;
-  for (const { item } of backpack.placements) {
-    const def = defOf(item);
-    if (def.kind === 'armor') armor += itemDefense(item);
-  }
-  return armor;
-}
-
 /** Armor of one item: base armor times material, plus the rarity bonus. */
 export function itemDefense(item: Item): number {
   return Math.round((defOf(item).defense ?? 0) * TIERS[item.tier].multiplier * (1 + bonusTotal(item.bonuses, 'defense')));
@@ -102,20 +92,6 @@ export function itemDefense(item: Item): number {
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
-}
-
-export type WornArmor = { helmet: Tier | null; body: Tier | null };
-
-/** The best helmet and the best chest armor in the backpack decide how the player looks. */
-export function wornArmor(backpack: Backpack): WornArmor {
-  const worn: WornArmor = { helmet: null, body: null };
-  for (const { item } of backpack.placements) {
-    const slot = item.defId === 'helmet' ? 'helmet' : item.defId === 'armor' ? 'body' : null;
-    if (!slot) continue;
-    const current = worn[slot];
-    if (current === null || TIER_ORDER.indexOf(item.tier) > TIER_ORDER.indexOf(current)) worn[slot] = item.tier;
-  }
-  return worn;
 }
 
 export function arrowCount(backpack: Backpack): number {

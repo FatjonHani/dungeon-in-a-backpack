@@ -5,7 +5,8 @@ import { rollLoot } from '../src/logic/loot';
 import { BONUS_VALUES, bonusTotal, MYTHIC_STRENGTH, RARITIES, RARITY_ORDER, rarityChances, rollBonuses, rollRarity, type Rarity } from '../src/logic/rarity';
 import { createRng } from '../src/logic/rng';
 import { rarityScore } from '../src/logic/storage';
-import { armorValue, handProfile, itemDefense } from '../src/logic/weapons';
+import { handProfile, itemDefense } from '../src/logic/weapons';
+import { emptyEquipment, equipmentDefense } from '../src/logic/equipment';
 
 const sources = ['enemy', 'chest', 'treasure', 'boss'] as const;
 
@@ -80,9 +81,7 @@ describe('loot rarity', () => {
     const armor = createItem('armor');
     const epic = { ...createItem('armor'), bonuses: [{ kind: 'defense' as const, value: 0.5 }] };
     expect(itemDefense(epic)).toBeGreaterThan(itemDefense(armor));
-    const bag = new Backpack(6, 6);
-    bag.autoPlace(epic);
-    expect(armorValue(bag)).toBe(itemDefense(epic));
+    expect(equipmentDefense({ ...emptyEquipment(), body: epic })).toBe(itemDefense(epic));
   });
 
   it('turns weapon bonuses into damage, speed, crits and life steal', () => {
