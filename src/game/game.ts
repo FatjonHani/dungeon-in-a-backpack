@@ -18,9 +18,9 @@ import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, t
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
 import { FIREBALL, FROST_STAFF, freezeTime, splashProfile, splashTargets, applyElements, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, type HandProfile, type Status } from '../logic/weapons';
-import { ARMOR_SLOTS, bestToWear, emptyEquipment, equip, fits, playerDefense, restoreEquipment, SLOT_NAMES, slotFor, unequip, wornItems, wornLook, type ArmorSlot, type Equipment, type WornLook } from '../logic/equipment';
+import { ARMOR_SLOTS, bestShine, bestToWear, emptyEquipment, equip, fits, playerDefense, restoreEquipment, SLOT_NAMES, slotFor, unequip, wearsAnything, wornItems, wornLook, type ArmorSlot, type Equipment, type WornLook } from '../logic/equipment';
 import { Effects, Lighting, type Light } from '../render/effects';
-import { drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
+import { drawKnightMetal, drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize, type KnightRamps } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
 import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
@@ -77,6 +77,8 @@ type InventoryMode = 'bag' | 'loot' | 'stash';
 type Drag = { item: Item; from: 'bag' | 'list' | 'equip'; rotation: number };
 /** The equipment window between the backpack and the list: armor slots on the left, the knight on the right. */
 const EQUIP_PANEL = { x: 148, y: 24, w: 76, h: 150 };
+/** The faint outline an empty slot shows. */
+const SLOT_SPRITES: Record<ArmorSlot, string> = { helmet: 'helmet', body: 'armor', legs: 'legs', boots: 'boots' };
 
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
 const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
@@ -1720,13 +1722,13 @@ export class Game {
     const name = art(p.hurt > 0 ? 'heroHit' : p.moving ? 'heroRun' : 'heroIdle');
     const worn = wornLook(this.equipment);
     if (p.hurt > 0) drawSpriteTinted(c, name, x, y, '#ff4d6a', 0.5, this.time * 8, p.flip);
-    else if (worn.helmet || worn.body) {
-      // helmet and chest armor repaint the knight's metal in their material
-      const { h } = spriteSize(name);
-      const split = h >= 28 ? h - 6 : Math.round(h / 2);
-      drawSpriteMetal(c, name, x, y, worn.helmet && TIERS[worn.helmet].ramp, worn.body && TIERS[worn.body].ramp, split, this.time * (p.moving ? 10 : 6), p.flip);
+    else if (wearsAnything(worn)) {
+      // every worn piece repaints its part of the knight in its material: head, body, legs and feet
+      drawKnightMetal(c, name, x, y, knightRamps(worn), this.time * (p.moving ? 10 : 6), p.flip);
       this.sparkleArmor(worn.helmet, p.x, p.y - 14);
-      this.sparkleArmor(worn.body, p.x, p.y - 4);
+      this.sparkleArmor(worn.body, p.x, p.y - 6);
+      this.sparkleArmor(worn.legs, p.x, p.y - 3);
+      this.sparkleArmor(worn.boots, p.x, p.y - 1);
     } else drawSprite(c, name, x, y, this.time * (p.moving ? 10 : 6), p.flip);
     if (!behind) this.drawHands(x, y);
   }
@@ -2401,7 +2403,7 @@ export class Game {
   }
 
   private equipSlotRect(index: number): { x: number; y: number; s: number } {
-    return { x: EQUIP_PANEL.x + 5, y: EQUIP_PANEL.y + 22 + index * 30, s: 22 };
+    return { x: EQUIP_PANEL.x + 5, y: EQUIP_PANEL.y + 16 + index * 25, s: 20 };
   }
 
   private equipSlotAt(x: number, y: number): ArmorSlot | null {
@@ -2783,11 +2785,7 @@ export class Game {
     c.fillStyle = glowColor; c.globalAlpha = 0.45 + 0.25 * Math.sin(this.time * 3); c.fillRect(kx - 18, ky - 3, 36, 1); c.globalAlpha = 1;
     const name = art('heroIdle');
     const frame = this.time * 6;
-    if (look.helmet || look.body) {
-      const { h } = spriteSize(name);
-      const split = h >= 28 ? h - 6 : Math.round(h / 2);
-      drawSpriteMetal(c, name, kx, ky - 2, look.helmet && TIERS[look.helmet].ramp, look.body && TIERS[look.body].ramp, split, frame, false, 3);
-    } else drawSprite(c, name, kx, ky - 2, frame, false, 3);
+    if (wearsAnything(look)) drawKnightMetal(c, name, kx, ky - 2, knightRamps(look), frame, false, 3); else drawSprite(c, name, kx, ky - 2, frame, false, 3);
     // gold and diamond armor glitters on the big knight too
     if (shine) for (let k = 0; k < 3; k++) {
       const t = (this.time * 0.7 + k * 0.37) % 1;
@@ -2811,17 +2809,17 @@ export class Game {
       if (item) this.drawIcon(item, r.x + 2, r.y + 2, r.s - 4, r.s - 4, 0);
       else {
         c.globalAlpha = 0.22;
-        drawSprite(c, art(slot === 'helmet' ? 'helmet' : 'armor'), r.x + r.s / 2, r.y + r.s - 4);
+        drawSprite(c, art(SLOT_SPRITES[slot]), r.x + r.s / 2, r.y + r.s - 3);
         c.globalAlpha = 1;
       }
       if (this.equipFlash.slot === slot && this.equipFlash.t > 0) {
         c.fillStyle = '#ffffff'; c.globalAlpha = this.equipFlash.t; c.fillRect(r.x, r.y, r.s, r.s); c.globalAlpha = 1;
       }
-      this.text(SLOT_NAMES[slot], r.x + r.s / 2, r.y + r.s + 6, item ? '#c9cfdd' : '#6a7190', 'center', 5);
+      this.text(SLOT_NAMES[slot], r.x + r.s / 2, r.y + r.s + 5, item ? '#c9cfdd' : '#6a7190', 'center', 5);
     });
     // armor number with a small shield icon
     const def = playerDefense(this.equipment, this.activeItem());
-    const ax = P.x + 6, ay = P.y + P.h - 30;
+    const ax = P.x + 6, ay = P.y + P.h - 26;
     c.fillStyle = '#a0c8ff'; c.fillRect(ax, ay, 7, 6); c.fillRect(ax + 1, ay + 6, 5, 1); c.fillRect(ax + 2, ay + 7, 3, 1);
     c.fillStyle = '#e8f4ff'; c.fillRect(ax + 1, ay + 1, 2, 2);
     this.text(`Rüstung ${def}`, ax + 11, ay + 6, '#a0c8ff', 'left', 6);
@@ -3372,11 +3370,10 @@ function elementColor(element: string): string {
   return element === 'shock' ? '#fff27a' : element === 'fire' ? '#ff8a3d' : element === 'ice' ? '#7ff3ff' : element === 'poison' ? '#9bff5c' : '#ffd166';
 }
 
-/** The brightest gold or diamond piece the player wears, if any. */
-function bestShine(worn: WornLook): Tier | null {
-  if (worn.helmet === 'diamond' || worn.body === 'diamond') return 'diamond';
-  if (worn.helmet === 'gold' || worn.body === 'gold') return 'gold';
-  return null;
+/** The colour ramps of the worn materials, one per armor part of the knight. */
+function knightRamps(worn: WornLook): KnightRamps {
+  const ramp = (tier: Tier | null) => (tier ? TIERS[tier].ramp : null);
+  return { helmet: ramp(worn.helmet), body: ramp(worn.body), legs: ramp(worn.legs), boots: ramp(worn.boots) };
 }
 
 function tierRank(item: Item): number {

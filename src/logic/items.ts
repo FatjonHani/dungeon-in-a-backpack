@@ -51,6 +51,8 @@ export const ITEMS: Record<string, ItemDef> = {
   shield: { id: 'shield', name: 'Schild', kind: 'armor', size: 'large', shape: 'O', sprite: 'shield', defense: 3, description: 'Blockt Schaden.' },
   helmet: { id: 'helmet', name: 'Helm', kind: 'armor', size: 'large', shape: 'DOT', sprite: 'helmet', defense: 1, description: 'Etwas Schutz für den Kopf.' },
   armor: { id: 'armor', name: 'Rüstung', kind: 'armor', size: 'large', shape: 'T', sprite: 'armor', defense: 5, description: 'Schwer, aber sicher.' },
+  legs: { id: 'legs', name: 'Beinschienen', kind: 'armor', size: 'large', shape: 'BAR2', sprite: 'legs', defense: 2, description: 'Schützt die Beine.' },
+  boots: { id: 'boots', name: 'Stiefel', kind: 'armor', size: 'large', shape: 'DOT', sprite: 'boots', defense: 1, description: 'Feste Stiefel aus Metall.' },
   potion: { id: 'potion', name: 'Heiltrank', kind: 'potion', size: 'large', shape: 'DOT', sprite: 'flask_red', heal: 25, description: 'Heilt automatisch bei wenig Leben.' },
   bigPotion: { id: 'bigPotion', name: 'Großer Heiltrank', kind: 'potion', size: 'large', shape: 'BAR2', sprite: 'flask_big_red', heal: 60, description: 'Heilt viel.' },
   ruby: { id: 'ruby', name: 'Rubin', kind: 'gem', size: 'small', shape: 'DOT', sprite: 'gem_ruby', element: 'fire', description: 'Neben einer Waffe: Feuerschaden.' },

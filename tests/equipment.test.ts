@@ -4,8 +4,8 @@ import { itemDefense } from '../src/logic/weapons';
 import { ARMOR_SLOTS, bestToWear, emptyEquipment, equip, equipmentDefense, fits, playerDefense, restoreEquipment, slotFor, unequip, wornItems } from '../src/logic/equipment';
 
 describe('equipment slots (#13)', () => {
-  it('has a helmet slot above the chest slot', () => {
-    expect(ARMOR_SLOTS).toEqual(['helmet', 'body']);
+  it('has four slots from head to feet', () => {
+    expect(ARMOR_SLOTS).toEqual(['helmet', 'body', 'legs', 'boots']);
   });
 
   it('knows which item goes where', () => {
@@ -45,8 +45,8 @@ describe('equipment slots (#13)', () => {
     expect(equipmentDefense(emptyEquipment())).toBe(0);
     const helmet = createItem('helmet', 'silver');
     const armor = createItem('armor', 'gold');
-    expect(equipmentDefense({ helmet, body: armor })).toBe(itemDefense(helmet) + itemDefense(armor));
-    expect(wornItems({ helmet: null, body: armor })).toEqual([armor]);
+    expect(equipmentDefense({ ...emptyEquipment(), helmet, body: armor })).toBe(itemDefense(helmet) + itemDefense(armor));
+    expect(wornItems({ ...emptyEquipment(), body: armor })).toEqual([armor]);
   });
 
   it('adds a shield only while it is in the hand', () => {
@@ -61,7 +61,7 @@ describe('equipment slots (#13)', () => {
     const { equipment, rest } = restoreEquipment({ helmet: armor, body: null, legs: helmet });
     expect(equipment).toEqual(emptyEquipment());
     expect(rest).toEqual([armor, helmet]);
-    expect(restoreEquipment({ helmet, body: armor }).equipment).toEqual({ helmet, body: armor });
+    expect(restoreEquipment({ helmet, body: armor }).equipment).toEqual({ ...emptyEquipment(), helmet, body: armor });
     expect(restoreEquipment(undefined).rest).toEqual([]);
   });
 

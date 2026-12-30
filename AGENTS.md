@@ -94,7 +94,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/decor.ts` | Room themes (hall, storage, crypt, plain), floor styles, flame color per floor, columns, crates and skulls |
 | `src/logic/hub.ts` | The camp in front of the cave (floor 0): storage, smith, NPCs, campfire and the gate that picks the floor |
 | `src/logic/gems.ts` | Gem grades, no stacking of the same element, combos, fusion and sockets at the smith |
-| `src/logic/equipment.ts` | Equipment window: armor slots (helmet, chest), only worn armor protects, the shield counts in the hand, how the knight looks |
+| `src/logic/equipment.ts` | Equipment window: four armor slots (helmet, chest, legs, boots), only worn armor protects, the shield counts in the hand, how the knight looks (bands per armor part) |
 | `src/logic/smith.ts` | The smith: weapons and gems from backpack and storage, sell prices |
 | `src/logic/ai.ts` | Enemy path finding (flow field) and packs |
 | `src/logic/map.ts` | Map: fog of war, which markers show, map scale, icon pixels |
