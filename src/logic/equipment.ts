@@ -4,23 +4,23 @@ import { itemDefense } from './weapons';
 /**
  * The equipment window (#13): armor slots next to the backpack, like in Minecraft. One item per slot.
  * Armor only protects while it is worn here, not while it lies in the backpack, and what is worn
- * decides how the knight looks. Legs and boots follow as new items in part 2.
+ * decides how the knight looks: helmet, chest armor, greaves and boots each repaint their part of him.
  */
-export type ArmorSlot = 'helmet' | 'body';
+export type ArmorSlot = 'helmet' | 'body' | 'legs' | 'boots';
 
 /** The slots from top to bottom, in the order the window draws them. */
-export const ARMOR_SLOTS: readonly ArmorSlot[] = ['helmet', 'body'];
+export const ARMOR_SLOTS: readonly ArmorSlot[] = ['helmet', 'body', 'legs', 'boots'];
 
 /** German names of the slots, shown in the window. */
-export const SLOT_NAMES: Record<ArmorSlot, string> = { helmet: 'Kopf', body: 'Brust' };
+export const SLOT_NAMES: Record<ArmorSlot, string> = { helmet: 'Kopf', body: 'Brust', legs: 'Beine', boots: 'Füße' };
 
 /** Which item definition fits into which slot. */
-const SLOT_OF_DEF: Record<string, ArmorSlot> = { helmet: 'helmet', armor: 'body' };
+const SLOT_OF_DEF: Record<string, ArmorSlot> = { helmet: 'helmet', armor: 'body', legs: 'legs', boots: 'boots' };
 
 export type Equipment = Record<ArmorSlot, Item | null>;
 
 export function emptyEquipment(): Equipment {
-  return { helmet: null, body: null };
+  return { helmet: null, body: null, legs: null, boots: null };
 }
 
 /** The slot an item can be worn in, or null (weapons, potions, gems and the shield are not worn). */
@@ -58,11 +58,31 @@ export function equipmentDefense(equipment: Equipment): number {
   return wornItems(equipment).reduce((sum, item) => sum + itemDefense(item), 0);
 }
 
-export type WornLook = { helmet: Tier | null; body: Tier | null };
+export type WornLook = Record<ArmorSlot, Tier | null>;
 
-/** The materials the knight shows: the helmet repaints the head, the chest armor the body. */
+/** The materials the knight shows: helmet on the head, chest armor on the body, greaves on the legs, boots on the feet. */
 export function wornLook(equipment: Equipment): WornLook {
-  return { helmet: equipment.helmet?.tier ?? null, body: equipment.body?.tier ?? null };
+  return { helmet: equipment.helmet?.tier ?? null, body: equipment.body?.tier ?? null, legs: equipment.legs?.tier ?? null, boots: equipment.boots?.tier ?? null };
+}
+
+/** True when anything is worn, so the knight has to be repainted. */
+export function wearsAnything(look: WornLook): boolean {
+  return ARMOR_SLOTS.some((slot) => look[slot] !== null);
+}
+
+/** The brightest gold or diamond piece worn, if any: it decides the glitter and the light in the window. */
+export function bestShine(look: WornLook): Tier | null {
+  const tiers = ARMOR_SLOTS.map((slot) => look[slot]);
+  return tiers.includes('diamond') ? 'diamond' : tiers.includes('gold') ? 'gold' : null;
+}
+
+/**
+ * Which rows of a knight frame belong to which armor part, measured from the lowest painted row of the
+ * frame (so the bands follow the knight when he bobs while running). Rows above `body` are the head,
+ * then the body, the legs, and the last two rows are the feet.
+ */
+export function knightBands(bottom: number): { body: number; legs: number; boots: number } {
+  return { body: bottom - 5, legs: bottom - 2, boots: bottom - 1 };
 }
 
 /** Rebuilds equipment from a save; anything that does not fit its slot is dropped into `rest`. */

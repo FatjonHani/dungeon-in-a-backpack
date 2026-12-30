@@ -4,7 +4,8 @@
  * When the atlas is missing, simple built-in pixel sprites are drawn instead.
  */
 import type { Ramp } from '../logic/items';
-import { recolorMetal } from './recolor';
+import { knightBands } from '../logic/equipment';
+import { lowestRow, recolorBands, recolorMetal } from './recolor';
 
 export type SpriteFrame = { x: number; y: number; w: number; h: number };
 type Entry = { frames: SpriteFrame[] };
@@ -111,6 +112,44 @@ export function drawSpriteMetal(ctx: CanvasRenderingContext2D, name: string, x: 
   ctx.restore();
 }
 
+/** Materials of the four armor parts as colour ramps (null keeps the knight's own metal there). */
+export type KnightRamps = { helmet: Ramp | null; body: Ramp | null; legs: Ramp | null; boots: Ramp | null };
+
+/**
+ * Draws the knight with every worn armor part repainted in its material: head, body, legs and feet.
+ * The bands are measured from the feet of each frame, so they stay in place while he runs.
+ */
+export function drawKnightMetal(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, ramps: KnightRamps, frame = 0, flip = false, scale = 1): void {
+  if (typeof document === 'undefined') return;
+  const { w, h } = spriteSize(name);
+  const count = (atlas && entries.get(name)?.frames.length) || 1;
+  const index = Math.floor(frame) % count;
+  const key = `knight|${name}|${index}|${ramps.helmet}|${ramps.body}|${ramps.legs}|${ramps.boots}`;
+  let canvas = metalCache.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const t = canvas.getContext('2d')!;
+    drawSprite(t, name, w / 2, h, index);
+    const image = t.getImageData(0, 0, w, h);
+    const rows = knightBands(lowestRow(image.data, w));
+    recolorBands(image.data, w, [
+      { from: 0, ramp: ramps.helmet },
+      { from: rows.body, ramp: ramps.body },
+      { from: rows.legs, ramp: ramps.legs },
+      { from: rows.boots, ramp: ramps.boots },
+    ]);
+    t.putImageData(image, 0, 0);
+    metalCache.set(key, canvas);
+  }
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y));
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(canvas, Math.round((-w * scale) / 2), -h * scale, w * scale, h * scale);
+  ctx.restore();
+}
+
 export function hasSprite(name: string): boolean {
   return !!atlas && entries.has(name);
 }
@@ -170,6 +209,10 @@ const FALLBACK: Record<string, string[]> = {
   bow: ['.nn.', 'n..w', 'n..w', '.nn.'],
   shield: ['..kkkkkkkk..', '.kssssssssk.', 'ksbbbbbbbbsk', 'ksbbbyybbbsk', 'ksbbyyyybbsk', 'ksbbbyybbbsk', 'ksbbbyybbbsk', 'ksbbbbbbbbsk', '.ksbbbbbbsk.', '.ksbbbbbbsk.', '..ksbbbbsk..', '...ksbbsk...', '....kssk....', '.....kk.....'],
   helmet: ['...kkkkkk...', '..kssssssk..', '.ksswwsssSk.', '.ksssssssSSk', 'kssssssssSSk', 'kskkkkkkkkSk', 'kSkSkSSkSkSk', 'kSkSkSSkSkSk', 'kSSkkkkkkSSk', '.kk......kk.'],
+  // handmade: greaves with a hip plate, shining shins and golden knee rivets
+  legs: ['.kkkkkkkkkk.', 'kSsswwsssSSk', 'kSsssyysssSk', '.kkkkkkkkkk.', '.kswSk.kswSk', '.kswSk.kswSk', '.kyYSk.kyYSk', '.kswSk.kswSk', '.kswSk.kswSk', '.kssSk.kssSk', '.kSSSk.kSSSk', '.kkkkk.kkkkk'],
+  // handmade: a pair of metal boots with a golden strap and a pointed toe
+  boots: ['kkkk....kkkk...', 'kwsk....kwsk...', 'kwsk....kwsk...', 'kyYk....kyYk...', 'kwsk....kwsk...', 'kwsskk..kwsskk.', 'kwsssSk.kwsssSk', 'kSSSSSk.kSSSSSk', 'kkkkkkk.kkkkkkk'],
   armor: ['.kkk....kkk.', 'kSssk..ksssk', 'kSsssskssssk', '.kSssssssSk.', '.kSsyyyysSk.', '.kSssyyssSk.', '.kSsssssssk.', '.kSsssssssk.', '.kSSssssSSk.', '..kkkkkkkk..'],
   potion: ['.kk.', '.ww.', 'krrk', 'krrk', '.kk.'],
   gem: ['..kkkk..', '.kwwgGk.', 'kwwggGGk', 'kwgggGGk', 'kggggGGk', '.kgGGGk.', '..kGGk..', '...kk...'],

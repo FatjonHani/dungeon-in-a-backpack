@@ -11,11 +11,11 @@ describe('armor tiers', () => {
   });
 
   it('wears nothing at the start', () => {
-    expect(wornLook(emptyEquipment())).toEqual({ helmet: null, body: null });
+    expect(wornLook(emptyEquipment())).toEqual({ helmet: null, body: null, legs: null, boots: null });
   });
 
   it('shows the worn helmet and chest armor', () => {
-    expect(wornLook({ helmet: createItem('helmet', 'gold'), body: createItem('armor', 'silver') })).toEqual({ helmet: 'gold', body: 'silver' });
+    expect(wornLook({ ...emptyEquipment(), helmet: createItem('helmet', 'gold'), body: createItem('armor', 'silver') })).toEqual({ helmet: 'gold', body: 'silver', legs: null, boots: null });
   });
 
   it('does not wear a shield', () => {

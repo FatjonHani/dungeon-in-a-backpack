@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-30 – Day 18: greaves and boots, four armor slots (#13 part 2)
+
+- #13 is split over several days and part 1 (helmet and chest slots) is merged, so today the rest of it: legs and boots. Before, the equipment window had only two slots and the knight's legs and feet never changed.
+- Two new armor items with handmade pixel art in all four materials: "Beinschienen" (greaves with a hip plate, shining shins and golden knee rivets, 2 armor, two cells tall) and "Stiefel" (a pair of metal boots with a golden strap, 1 armor, one cell). Silver, gold and diamond repaint their metal like every other armor piece.
+- The equipment window now has four slots from head to feet: "Kopf", "Brust", "Beine", "Füße". An empty slot shows a faint outline of its item. Wearing, swapping, dragging onto the knight and taking off work like for the helmet.
+- The knight shows all four parts: the sprite is cut into four bands (head, body, legs, feet), measured from the feet of every animation frame, so the colors stay in place while he bobs when running. Gold and diamond greaves and boots glitter on him and light up the window like the other pieces.
+- Greaves and boots drop from chests and treasure chests (not from bosses, they keep the big chest armor). Their armor is small on purpose, so the player does not get strong too fast.
+- Pure rules in `src/logic/equipment.ts` (`knightBands`, `wearsAnything`, `bestShine` now there) and `src/render/recolor.ts` (`recolorBands`, `bandIndex`, `lowestRow`); new `drawKnightMetal` in `src/render/sprites.ts`. New unit tests in `tests/legs-boots.test.ts`, equipment and armor tests updated for four slots.
+- Checked in headless Chrome: camp, walking, backpack with iron helmet, gold greaves and diamond boots worn, no page errors.
+- #13 is now complete.
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 65.5 kB → 66.1 kB gzip.
+
 ## 2026-12-29 – Day 17: armor window with slots like Minecraft (#13 part 1)
 
 - Every core issue is merged, so today the first entry of the later list: #13. Before, every helmet and chest armor anywhere in the backpack protected you and the best one showed on the knight; there was no place to really put armor on.
