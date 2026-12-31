@@ -2,6 +2,18 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2026-12-31 – Day 19: monsters drop materials (#29 part 1)
+
+- Every core issue and #13 are done, so today the next entry of the later list: #29 crafting. It is split over several days; part 1 is the materials. Before, killed enemies only dropped gold, potions, arrows, gems and daggers, nothing that belongs to the monster itself.
+- Six new monster materials with handmade 8×8 pixel art: "Schleimklumpen" from slimes, "Knochen" from skeletons, "Fauliges Fleisch" from zombies, "Kürbiskerne" from pumpkin heads, and the rare "Orkzahn" and "Orkhorn" from the orc chief.
+- Normal enemies drop their material in 45% of kills (one or two, pumpkin seeds up to three); the boss always drops one or two teeth and in 60% of kills a horn. The materials land in the same loot pile as the rest of the drop.
+- Materials are small items (a quarter cell) and stack up to 20, so carrying them costs backpack space and the player has to decide what to keep. They glow softly in their own color in the backpack and on the floor; the boss materials glitter like rare loot. The tooltip says what they are for. Sorting by kind puts them last. Dying costs them like everything else in the backpack.
+- Pure rules in the new `src/logic/crafting.ts` (`MATERIAL_DROPS`, `rollMaterials`, `expectedMaterials`); the metrics report now lists the materials per kill. New unit tests in `tests/crafting.test.ts`.
+- Checked in headless Chrome: title, camp, walking, the backpack with all six materials, the tooltip; no page errors.
+- Still open in #29: part 2 (workbench in the camp with tier upgrades from materials and gold) and part 3 (armor sets).
+
+Metrics: no warnings before and after. Weapon balance unchanged. New line: materials per kill 0.68 (slime, skeleton, zombie), 0.9 (pumpkin), 2.1 (orc). JavaScript bundle 66.1 kB → 66.9 kB gzip.
+
 ## 2026-12-30 – Day 18: greaves and boots, four armor slots (#13 part 2)
 
 - #13 is split over several days and part 1 (helmet and chest slots) is merged, so today the rest of it: legs and boots. Before, the equipment window had only two slots and the knight's legs and feet never changed.

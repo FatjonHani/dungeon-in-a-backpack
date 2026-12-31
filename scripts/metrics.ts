@@ -13,6 +13,7 @@ import { allRoomsReachable, generateDungeon } from '../src/logic/dungeon';
 import { createItem, isWeapon, ITEMS } from '../src/logic/items';
 import { RARITY_ORDER, rarityChances, stormChance, UNIQUE_ORDER, UNIQUES } from '../src/logic/rarity';
 import { createRng } from '../src/logic/rng';
+import { expectedMaterials } from '../src/logic/crafting';
 import { applyElements, handProfile, rollHit, statusDps } from '../src/logic/weapons';
 
 const RUNS = 300;
@@ -122,6 +123,7 @@ const md = [
   '',
   ...(['enemy', 'chest', 'treasure', 'boss'] as const).map((source) => `- ${source}: ${[1, 5, 10, 20].map((f) => `floor ${f}: ${RARITY_ORDER.map((r) => `${+(rarityChances(f, source)[r] * 100).toFixed(1)}%`).join(' / ')}`).join(', ')}`),
   `- Unique effects on legendary and mythic weapons: ${UNIQUE_ORDER.map((u) => `${UNIQUES[u].name} (${UNIQUES[u].element})`).join(', ')}; chain lightning chance of Sturmruf: ${stormChance('legendary') * 100}% / ${stormChance('mythic') * 100}%`,
+  `- Monster materials per kill on average: ${(Object.keys(ENEMIES) as EnemyId[]).map((e) => `${e} ${+expectedMaterials(e).toFixed(2)}`).join(', ')}`,
   '',
   '## Bundle size',
   '',

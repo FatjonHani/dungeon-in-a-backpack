@@ -5,6 +5,7 @@ import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
+import { rollMaterials } from '../logic/crafting';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { barValue, inBox, moveSelection, rowAt, titleMenu, titleRows, type Box } from '../logic/menu';
 import { changeSetting, displayText, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
@@ -927,6 +928,7 @@ export class Game {
     this.effects.addShake(e.def.boss ? 6 : 2);
     this.freeze = e.def.boss ? 0.25 : 0.05;
     const loot = rollLoot(this.rng, this.floor, e.def.boss ? 'boss' : 'enemy');
+    loot.items.push(...rollMaterials(this.rng, e.def.id));
     for (let i = 0; i < Math.min(12, loot.gold); i++) this.coins.push({ x: e.x, y: e.y - 6, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 50, t: 0, value: 0 });
     if (this.coins.length) this.coins[this.coins.length - 1].value = loot.gold;
     if (loot.items.length) {
@@ -2846,7 +2848,7 @@ export class Game {
     const def = defOf(item);
     c.globalAlpha = alpha;
     const tierColor = TIERS[item.tier].color;
-    const base = def.kind === 'gem' ? '#3a2350' : def.kind === 'potion' ? '#3b1f28' : def.kind === 'armor' ? '#1f2c44' : def.kind === 'ammo' ? '#3a3020' : '#2b2f3e';
+    const base = def.kind === 'gem' ? '#3a2350' : def.kind === 'potion' ? '#3b1f28' : def.kind === 'armor' ? '#1f2c44' : def.kind === 'ammo' ? '#3a3020' : def.kind === 'material' ? '#2c3324' : '#2b2f3e';
     const cells = def.size === 'small' ? [[0, 0]] : cellsOf(rotateTimes(SHAPES[def.shape], item.rotation)).map(([cx, cy]) => [cx * SUB, cy * SUB]);
     const size = def.size === 'small' ? fine : fine * SUB;
     for (const [cx, cy] of cells) {
@@ -2863,11 +2865,13 @@ export class Game {
     if ((item.tier === 'diamond' || item.tier === 'gold') && Math.random() < 0.15) this.effects.emit(x + Math.random() * w, y + Math.random() * h, 1, { colors: [item.tier === 'diamond' ? '#ffffff' : '#fff7c2', tierColor], speed: 6, max: 0.6 });
     if (item.count > 1) this.text(`${item.count}`, x + w - 1, y + h - 1, '#ffffff', 'right', 6);
     c.globalAlpha = 1;
-    if (def.kind === 'gem') {
+    if (def.kind === 'gem' || def.kind === 'material') {
+      // gems glow in their element, monster materials softly in their own color
+      const glowColor = def.kind === 'gem' ? elementColor(def.element!) : itemGlow(item).colors[1];
       c.globalCompositeOperation = 'lighter';
       const g = c.createRadialGradient(x + w / 2, y + h / 2, 0, x + w / 2, y + h / 2, 8);
-      g.addColorStop(0, elementColor(def.element!) + '88');
-      g.addColorStop(1, elementColor(def.element!) + '00');
+      g.addColorStop(0, glowColor + (def.kind === 'gem' ? '88' : '55'));
+      g.addColorStop(1, glowColor + '00');
       c.fillStyle = g;
       c.fillRect(x - 6, y - 6, w + 12, h + 12);
       c.globalCompositeOperation = 'source-over';
@@ -2892,6 +2896,7 @@ export class Game {
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
     for (const sk of item.sockets ?? []) lines.push([`Eingesetzt: ${gemName(sk)}`, elementColor(ITEMS[sk.defId].element!)]);
     if (profile.combo) lines.push([`Kombo: ${profile.combo}`, '#ffd166']);
+    if (def.kind === 'material') lines.push([`Material  stapelt bis ${def.stack}  Werkbank kommt bald`, '#c8e6a0']);
     if (def.kind === 'gem') lines.push([`Stärke ${gemLevel(item)} von 3  3 gleiche = 1 besserer (Schmied)`, '#e0a6ff']);
     lines.push([def.description, '#a9b0c8']);
     c.font = '6px "Press Start 2P", monospace';

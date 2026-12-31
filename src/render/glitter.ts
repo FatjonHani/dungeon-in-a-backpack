@@ -26,7 +26,17 @@ const OWN_GLOW: Record<string, string[]> = {
   topaz: ['#fff7c2', '#ffd166', '#c9962e'],
   potion: ['#ffdddd', '#ff4d6a', '#7a1f28'],
   bigPotion: ['#ffdddd', '#ff4d6a', '#7a1f28'],
+  // monster materials: a soft glow in their own color, the rare boss parts shine like rare loot
+  slimeGel: ['#e4ffe0', '#6be07a', '#2f8a3e'],
+  bone: ['#ffffff', '#e8e2cc', '#8d93ab'],
+  rottenFlesh: ['#f0ffd0', '#9bbf5a', '#4a6630'],
+  pumpkinSeeds: ['#fff3c2', '#ff9b3d', '#b4521c'],
+  orcTooth: ['#ffffff', '#ffe9a8', '#c9962e'],
+  orcHorn: ['#fff3d0', '#e8a634', '#8a4f14'],
 };
+
+/** Boss materials glitter like rare loot. */
+const RARE_MATERIALS = new Set(['orcTooth', 'orcHorn']);
 
 export type Glow = { colors: string[]; rank: number };
 
@@ -45,7 +55,7 @@ export const FAIRY_DUST: string[][] = [
 export function itemGlow(item: Item): Glow {
   const def = defOf(item);
   const own = OWN_GLOW[def.id];
-  if (own) return { colors: own, rank: def.id === 'bigPotion' ? 1 : def.kind === 'gem' ? 1 : 0 };
+  if (own) return { colors: own, rank: def.id === 'bigPotion' || def.kind === 'gem' || RARE_MATERIALS.has(def.id) ? 1 : 0 };
   if (!hasTier(def)) return { colors: RARITY_GLOW.common, rank: 0 };
   // the rarity rolled with the loot, not the material: an iron sword can glitter gold
   const rarity = item.rarity ?? 'common';

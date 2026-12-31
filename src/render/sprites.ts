@@ -216,6 +216,13 @@ const FALLBACK: Record<string, string[]> = {
   armor: ['.kkk....kkk.', 'kSssk..ksssk', 'kSsssskssssk', '.kSssssssSk.', '.kSsyyyysSk.', '.kSssyyssSk.', '.kSsssssssk.', '.kSsssssssk.', '.kSSssssSSk.', '..kkkkkkkk..'],
   potion: ['.kk.', '.ww.', 'krrk', 'krrk', '.kk.'],
   gem: ['..kkkk..', '.kwwgGk.', 'kwwggGGk', 'kwgggGGk', 'kggggGGk', '.kgGGGk.', '..kGGk..', '...kk...'],
+  // handmade monster materials (#29), 8×8 like the gems
+  mat_slime_gel: ['...kk...', '..khgk..', '.khwggk.', 'khhgggGk', 'kggggGGk', 'kgGgggGk', '.kkGGkk.', '...kk...'],
+  mat_bone: ['.kk.....', 'kwwk....', 'kwwsk...', '.kswsk..', '..kswsk.', '...kswwk', '....kwwk', '.....kk.'],
+  mat_rotten_flesh: ['..kkkk..', '.krrRRk.', 'krroRRRk', 'krrrrOok', 'kRoRrrrk', 'kRRrrwwk', '.kRRkwsk', '..kk.kk.'],
+  mat_pumpkin_seeds: ['.kk.....', 'kpwk.kk.', 'kppkkpwk', '.kk.kppk', '.kk..kk.', 'kpwk....', 'kppk....', '.kk.....'],
+  mat_orc_tooth: ['.kkkkk..', 'kwwwssk.', 'kwwwsSk.', '.kwwsSk.', '.kwwsk..', '..kwSk..', '..kwk...', '...k....'],
+  mat_orc_horn: ['......kk', '.....kwk', '....kwpk', '...kppnk', '..kpnnk.', '.kpnNk..', 'knnNNk..', 'kkkkk...'],
   arrow: ['...w', '..n.', '.n..', 'y...'],
   backpack: ['....kkkk....', '...kN..Nk...', '..kkkkkkkk..', '.knnwnnnnnk.', 'knnwnnnnnnnk', 'knNnnnnnnNnk', 'kNNkkyykkNNk', 'kNkNnYYnNkNk', 'kNkNnnnnNkNk', 'kNkNNNNNNkNk', 'kNkkkkkkkkNk', 'kNNNNNNNNNNk', '.kkkkkkkkkk.'],
 };

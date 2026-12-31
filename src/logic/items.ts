@@ -1,7 +1,7 @@
 import type { Bonus, Rarity, Unique } from './rarity';
 import type { ShapeName } from './shapes';
 
-export type ItemKind = 'melee' | 'ranged' | 'magic' | 'armor' | 'potion' | 'gem' | 'ammo';
+export type ItemKind = 'melee' | 'ranged' | 'magic' | 'armor' | 'potion' | 'gem' | 'ammo' | 'material';
 export type Tier = 'iron' | 'silver' | 'gold' | 'diamond';
 export type Element = 'fire' | 'ice' | 'poison' | 'crit' | 'shock';
 /** large items snap to whole backpack cells, small items to quarter cells. */
@@ -59,6 +59,13 @@ export const ITEMS: Record<string, ItemDef> = {
   sapphire: { id: 'sapphire', name: 'Saphir', kind: 'gem', size: 'small', shape: 'DOT', sprite: 'gem_sapphire', element: 'ice', description: 'Neben einer Waffe: verlangsamt.' },
   emerald: { id: 'emerald', name: 'Smaragd', kind: 'gem', size: 'small', shape: 'DOT', sprite: 'gem_emerald', element: 'poison', description: 'Neben einer Waffe: Gift.' },
   topaz: { id: 'topaz', name: 'Topas', kind: 'gem', size: 'small', shape: 'DOT', sprite: 'gem_topaz', element: 'crit', description: 'Neben einer Waffe: mehr kritische Treffer.' },
+  // monster materials (#29): small, they stack, and later the workbench turns them into upgrades
+  slimeGel: { id: 'slimeGel', name: 'Schleimklumpen', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_slime_gel', stack: 20, description: 'Klebriger Schleim. Material für die Werkbank.' },
+  bone: { id: 'bone', name: 'Knochen', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_bone', stack: 20, description: 'Ein alter Knochen. Material für die Werkbank.' },
+  rottenFlesh: { id: 'rottenFlesh', name: 'Fauliges Fleisch', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_rotten_flesh', stack: 20, description: 'Stinkt fürchterlich. Material für die Werkbank.' },
+  pumpkinSeeds: { id: 'pumpkinSeeds', name: 'Kürbiskerne', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_pumpkin_seeds', stack: 20, description: 'Glühen noch ein wenig. Material für die Werkbank.' },
+  orcTooth: { id: 'orcTooth', name: 'Orkzahn', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_orc_tooth', stack: 20, description: 'Seltener Zahn eines Ork-Häuptlings. Material für die Werkbank.' },
+  orcHorn: { id: 'orcHorn', name: 'Orkhorn', kind: 'material', size: 'small', shape: 'DOT', sprite: 'mat_orc_horn', stack: 20, description: 'Seltenes Horn eines Ork-Häuptlings. Material für die Werkbank.' },
   arrows: { id: 'arrows', name: 'Pfeile', kind: 'ammo', size: 'small', shape: 'DOT', sprite: 'weapon_arrow', stack: 10, description: 'Munition für Bögen. Stapelt sich.' },
 };
 
@@ -93,9 +100,13 @@ export function isWeapon(def: ItemDef): boolean {
   return def.kind === 'melee' || def.kind === 'ranged' || def.kind === 'magic';
 }
 
-/** Tiers only matter for weapons and armor; potions, gems and ammo are always iron. */
+/** Tiers only matter for weapons and armor; potions, gems, ammo and materials are always iron. */
 export function hasTier(def: ItemDef): boolean {
   return isWeapon(def) || def.kind === 'armor';
+}
+
+export function isMaterial(def: ItemDef): boolean {
+  return def.kind === 'material';
 }
 
 export function itemLabel(item: Item): string {

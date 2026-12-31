@@ -23,8 +23,8 @@ export function rarityScore(item: Item): number {
   return rarityRank(item.rarity) * 100 + Math.max(0, TIER_ORDER.indexOf(item.tier)) * 10 + (def.id === 'bigPotion' ? 1 : 0) + (item.sockets?.length ?? 0) * 2;
 }
 
-/** Weapons first, then armor, potions, gems and arrows. */
-const KIND_ORDER = ['melee', 'ranged', 'magic', 'armor', 'potion', 'gem', 'ammo'];
+/** Weapons first, then armor, potions, gems, arrows and monster materials. */
+const KIND_ORDER = ['melee', 'ranged', 'magic', 'armor', 'potion', 'gem', 'ammo', 'material'];
 
 /** A sorted copy of the items; equal items keep their order. 'none' keeps the order they came in. */
 export function sortItems(items: Item[], mode: SortMode): Item[] {
