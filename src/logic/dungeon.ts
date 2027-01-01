@@ -20,7 +20,7 @@ export type Room = { id: number; shape: ShapeName; cells: Array<[number, number]
 export type Spawn =
   | { kind: 'enemy'; enemy: EnemyId; x: number; y: number; room: number }
   | { kind: 'chest'; x: number; y: number; room: number; treasure?: boolean }
-  | { kind: RestSpot | 'smith'; x: number; y: number; room: number }
+  | { kind: RestSpot | 'smith' | 'workbench'; x: number; y: number; room: number }
   | { kind: 'stairs' | 'gate'; x: number; y: number; room: number }
   | { kind: 'npc'; npc: NpcId; x: number; y: number; room: number };
 

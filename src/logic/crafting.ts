@@ -1,5 +1,6 @@
 import type { EnemyId } from './combat';
-import { createItem, ITEMS, type Item } from './items';
+import { createItem, defOf, hasTier, ITEMS, TIER_ORDER, TIERS, type Item, type Tier } from './items';
+import { bonusTotal } from './rarity';
 import type { Rng } from './rng';
 
 /**
@@ -38,3 +39,88 @@ export function expectedMaterials(enemy: EnemyId): number {
 
 /** The ids of every monster material, in the order of the enemies. */
 export const MATERIAL_IDS = Object.values(ITEMS).filter((def) => def.kind === 'material').map((def) => def.id);
+
+/**
+ * Part 2: the workbench in the camp lifts a weapon or armor piece to the next material
+ * (iron → silver → gold → diamond) for monster materials and gold. Every step needs rarer
+ * materials, so the player has to go deeper and beat bosses before gear gets strong.
+ */
+export type Need = { id: string; count: number };
+export type Recipe = { tier: Tier; materials: Need[]; gold: number };
+
+export const UPGRADE_RECIPES: Record<Exclude<Tier, 'iron'>, { materials: Need[]; gold: number }> = {
+  silver: { materials: [{ id: 'slimeGel', count: 4 }, { id: 'bone', count: 4 }], gold: 60 },
+  gold: { materials: [{ id: 'rottenFlesh', count: 6 }, { id: 'pumpkinSeeds', count: 6 }, { id: 'orcTooth', count: 2 }], gold: 150 },
+  diamond: { materials: [{ id: 'bone', count: 8 }, { id: 'orcTooth', count: 5 }, { id: 'orcHorn', count: 2 }], gold: 350 },
+};
+
+/** The recipe that lifts this item one material up, or null (no weapon or armor, or already diamond). */
+export function upgradeRecipe(item: Item): Recipe | null {
+  if (!hasTier(defOf(item))) return null;
+  const next = TIER_ORDER[TIER_ORDER.indexOf(item.tier) + 1];
+  if (!next || next === 'iron') return null;
+  return { tier: next, ...UPGRADE_RECIPES[next] };
+}
+
+/** How many of each material lie in these items (stacks add up). */
+export function materialCounts(items: Item[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const it of items) if (defOf(it).kind === 'material') counts[it.defId] = (counts[it.defId] ?? 0) + it.count;
+  return counts;
+}
+
+/** What is still missing for the recipe: materials with the missing amount, and missing gold. */
+export function missingFor(recipe: Recipe, items: Item[], gold: number): { materials: Need[]; gold: number } {
+  const have = materialCounts(items);
+  const materials = recipe.materials
+    .filter((n) => (have[n.id] ?? 0) < n.count)
+    .map((n) => ({ id: n.id, count: n.count - (have[n.id] ?? 0) }));
+  return { materials, gold: Math.max(0, recipe.gold - gold) };
+}
+
+export function canCraft(recipe: Recipe, items: Item[], gold: number): boolean {
+  const miss = missingFor(recipe, items, gold);
+  return miss.materials.length === 0 && miss.gold === 0;
+}
+
+/**
+ * Which stacks give how many materials. Smaller stacks are used up first, so the backpack gets
+ * free cells. Throws if there are not enough (check canCraft first).
+ */
+export function takePlan(needs: Need[], items: Item[]): Array<{ item: Item; take: number }> {
+  const plan: Array<{ item: Item; take: number }> = [];
+  for (const need of needs) {
+    let left = need.count;
+    const stacks = items.filter((it) => it.defId === need.id).sort((a, b) => a.count - b.count);
+    for (const it of stacks) {
+      if (left <= 0) break;
+      const take = Math.min(left, it.count);
+      plan.push({ item: it, take });
+      left -= take;
+    }
+    if (left > 0) throw new Error(`Not enough ${need.id}`);
+  }
+  return plan;
+}
+
+export type BenchPlace = 'hand' | 'worn' | 'bag' | 'stash';
+export type BenchItem = { item: Item; from: BenchPlace };
+
+/** Everything the workbench can work on: the item in the hand, worn armor, the backpack, the storage. */
+export function benchItems(bag: Item[], stash: Item[], worn: Item[], inHand?: Item): BenchItem[] {
+  const tiered = (it: Item) => hasTier(defOf(it));
+  const list: BenchItem[] = [];
+  if (inHand && tiered(inHand)) list.push({ item: inHand, from: 'hand' });
+  for (const item of worn) list.push({ item, from: 'worn' });
+  for (const item of bag) if (tiered(item) && item !== inHand) list.push({ item, from: 'bag' });
+  for (const item of stash) if (tiered(item)) list.push({ item, from: 'stash' });
+  return list;
+}
+
+/** The main number of an item on a given material: damage for weapons, armor for armor. */
+export function tierStat(item: Item, tier: Tier): { label: string; value: number } {
+  const def = defOf(item);
+  const mult = TIERS[tier].multiplier;
+  if (def.kind === 'armor') return { label: 'Rüstung', value: Math.round((def.defense ?? 0) * mult * (1 + bonusTotal(item.bonuses, 'defense'))) };
+  return { label: 'Schaden', value: Math.round((def.damage ?? 0) * mult * (1 + bonusTotal(item.bonuses, 'damage'))) };
+}

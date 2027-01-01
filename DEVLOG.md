@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2027-01-01 – Day 20: the workbench in the camp (#29 part 2)
+
+- #29 is split over several days and part 1 (materials) is merged, so today part 2. Before, the monster materials had no use at all; they only took backpack space.
+- New workbench in the camp next to the smith: handmade pixel art of a wooden table with a vise, a hammer, a saw and an ember pot whose coals breathe and throw sparks, with a warm light. "F  Werkbank" opens it; it also shows on the map.
+- The workbench window shows one weapon or armor piece at a time: the one in the hand first, then worn armor, then the backpack, then the storage (arrows, wheel or a click on the panel switch). It shows the step (for example "Eisen > Silber"), the gain ("Schaden 8 > 10"), every material with what you have and what you need (green or red) and the gold. Materials count from the backpack and the storage together.
+- Recipes: silver needs 4 slime gel, 4 bones and 60 gold; gold needs 6 rotten flesh, 6 pumpkin seeds, 2 orc teeth and 150 gold; diamond needs 8 bones, 5 orc teeth, 2 orc horns and 350 gold. Gold and diamond need boss materials, so strong gear still has to be earned by beating bosses.
+- Crafting keeps rarity, bonuses and set gems, uses the smallest stacks first, plays the upgrade sound, shakes the screen a little and lets sparks fly around the item in the color of the new material.
+- Pure rules in `src/logic/crafting.ts` (`UPGRADE_RECIPES`, `upgradeRecipe`, `materialCounts`, `missingFor`, `canCraft`, `takePlan`, `benchItems`, `tierStat`); the pixel art in `workbenchPixels` in `src/render/camp.ts`. New unit tests in `tests/workbench.test.ts`.
+- Checked in headless Chrome: camp with the workbench, the window with enough and with missing materials, crafting a silver dagger, switching to the worn helmet, the backpack, walking; no page errors.
+- Still open in #29: part 3 (armor sets like bone armor and orc armor with a set bonus).
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 66.9 kB → 69.5 kB gzip.
+
 ## 2026-12-31 – Day 19: monsters drop materials (#29 part 1)
 
 - Every core issue and #13 are done, so today the next entry of the later list: #29 crafting. It is split over several days; part 1 is the materials. Before, killed enemies only dropped gold, potions, arrows, gems and daggers, nothing that belongs to the monster itself.
