@@ -90,3 +90,32 @@ export function anvilPixels(heat: number): Pixel[] {
   row(-10, -3, 3, '#ff8a3d'); row(-10, -1, 1, hot);
   return px;
 }
+
+/**
+ * The workbench in the camp: a wooden table with legs, a vise on the left, a hammer and a saw on top
+ * and a small glowing ember pot on the right. `t` makes the ember breathe and lets a spark jump.
+ */
+export function workbenchPixels(t: number): Pixel[] {
+  const px: Pixel[] = [];
+  const row = (y: number, x0: number, x1: number, c: string) => { for (let x = x0; x <= x1; x++) px.push({ x, y, c }); };
+  // legs with a cross bar and a dark foot
+  for (const lx of [-7, 6]) { for (let y = -1; y >= -6; y--) px.push({ x: lx, y, c: '#5a3520' }, { x: lx + 1, y, c: '#4a2a18' }); }
+  row(-3, -6, 5, '#4a2a18');
+  // the plank top: dark edge, wood with a grain line and a light front edge
+  row(-7, -9, 9, '#4a2a18'); row(-8, -9, 9, '#8a5a32'); row(-9, -9, 9, '#a06a3a'); row(-10, -8, 8, '#c08a50');
+  for (const gx of [-5, 0, 4]) px.push({ x: gx, y: -9, c: '#7a4a28' });
+  // the vise on the left: grey jaws and a handle
+  row(-11, -9, -6, '#5a5a74'); row(-12, -9, -8, '#9a9ab8'); row(-12, -6, -6, '#9a9ab8'); px.push({ x: -10, y: -11, c: '#c9cfdd' }, { x: -11, y: -11, c: '#c9cfdd' });
+  // a hammer lying across the plank
+  row(-11, -3, 1, '#7a4a28'); row(-12, 1, 3, '#6a6a88'); row(-13, 1, 3, '#9a9ab8'); row(-11, 2, 2, '#5a5a74');
+  // a saw leaning at the back
+  for (let k = 0; k < 5; k++) px.push({ x: -4 + k, y: -12 - Math.floor(k / 2), c: k % 2 ? '#c9cfdd' : '#9a9ab8' });
+  // the ember pot: a dark pot with coals that breathe
+  const glow = 0.5 + 0.5 * Math.sin(t * 3);
+  row(-11, 5, 8, '#3a3a4e'); row(-12, 5, 8, '#4a4a60');
+  row(-13, 6, 7, glow > 0.55 ? '#ffe066' : '#ffa030'); px.push({ x: 5, y: -13, c: '#ff5a1f' }, { x: 8, y: -13, c: '#ff5a1f' });
+  // a spark that jumps from the coals once per second
+  const phase = (t * 1.1) % 1;
+  if (phase < 0.45) px.push({ x: 6 + Math.round(Math.sin(t * 7) * 2), y: -14 - Math.round(phase * 10), c: phase < 0.2 ? '#fffbe0' : '#ffd166' });
+  return px;
+}

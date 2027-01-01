@@ -5,7 +5,7 @@ import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
 import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
-import { rollMaterials } from '../logic/crafting';
+import { benchItems, canCraft, missingFor, materialCounts, rollMaterials, takePlan, tierStat, upgradeRecipe, type BenchItem, type Recipe } from '../logic/crafting';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { barValue, inBox, moveSelection, rowAt, titleMenu, titleRows, type Box } from '../logic/menu';
 import { changeSetting, displayText, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
@@ -31,7 +31,7 @@ import { BIOME_NAMES } from '../logic/biome';
 import { flameForFloor, floorTileIndex, roomTheme, THEME_FLOOR, type Decor, type Flame, type FloorStyle } from '../logic/decor';
 import { AMBIENT_COUNT, ambientSpeck, BIOME_LOOKS, EMBER_COLORS, FROST, FROST_COLORS, frostAt, hasFountain, hasLavaCrack, hasMagmaSeam, icicles, LAVA_COLORS, LAVA_CRACK, lavaGlow, FLAME_LOOKS, torchLight, type BiomeLook } from '../render/biomes';
 import { bankBackpack, goldAfterDeath, storageAfterDeath } from '../logic/run';
-import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, type Pixel } from '../render/camp';
+import { anvilPixels, CAMPFIRE_BASE, campfireFlame, portalPixels, workbenchPixels, type Pixel } from '../render/camp';
 import { bestGlow, CHECKPOINT_GLOW, CHEST_GLOW, DROP_FLIGHT, dropFlight, FAIRY_DUST, RARITY_GLOW, TREASURE_GLOW, glitterBrightness, glitterRate, glowRadius, itemGlow, moteColor, trailRate, uniqueGlow, type Glow } from '../render/glitter';
 import { iconPixels, iconRow, outlineAlpha, outlineLook, particleRate, poisonPips, statusLight, statusLooks, ZAP_TIME, type StatusLook } from '../render/status';
 import { autoAimTarget, BACK_BOX, STICK, TOUCH_BUTTONS } from '../logic/touch';
@@ -44,11 +44,13 @@ const SMITH_LAYOUT = {
   panel: { x: 32, y: 46, w: 112, h: H - 48 - 42 },
   card: (i: number): { x: number; y: number; w: number; h: number } => ({ x: 152, y: 46 + (i - 1) * 31, w: W - 24 - 8 - 152, h: 28 }),
 };
+/** The workbench window: the item panel on the left (click a half to switch) and the craft button. */
+const BENCH_LAYOUT = { panel: { x: 32, y: 46, w: 120, h: 126 }, button: { x: 160, y: 152, w: W - 32 - 160, h: 18 } };
 /** The button on the death screen. */
 const DEAD_BUTTON = { x: W / 2 - 80, y: H / 2 + 20, w: 160, h: 17 };
 const T = 16;
 
-type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'gate' | 'settings';
+type Scene = 'title' | 'explore' | 'inventory' | 'map' | 'dead' | 'smith' | 'workbench' | 'gate' | 'settings';
 type EnemyState = 'idle' | 'chase' | 'windup' | 'attack' | 'recover';
 type Enemy = {
   id: number; def: EnemyDef; x: number; y: number; room: number; alive: boolean;
@@ -64,7 +66,7 @@ type Enemy = {
 };
 /** A spell blast that grows and fades: the fireball explosion and the frost nova. */
 type Blast = { x: number; y: number; t: number; life: number; radius: number; kind: 'fire' | 'ice' };
-type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
+type Prop = { kind: 'chest' | 'storage' | 'campfire' | 'stairs' | 'portal' | 'smith' | 'workbench' | 'gate' | 'npc'; x: number; y: number; room: number; opened: boolean; treasure?: boolean; npc?: NpcId; line?: number };
 type Shot = { x: number; y: number; vx: number; vy: number; life: number; kind: 'arrow' | 'fire' | 'ice' | 'shock' | 'magic'; profile: HandProfile; hit: Set<number> };
 /** Loot on the floor; `sx`/`sy` is where it flew from (it lands at x/y after DROP_FLIGHT seconds). */
 type Drop = { x: number; y: number; items: Item[]; t: number; sx?: number; sy?: number };
@@ -82,7 +84,7 @@ const EQUIP_PANEL = { x: 148, y: 24, w: 76, h: 150 };
 const SLOT_SPRITES: Record<ArmorSlot, string> = { helmet: 'helmet', body: 'armor', legs: 'legs', boots: 'boots' };
 
 const PORTAL_GLOW: Glow = { colors: ['#ffffff', '#d27bff', '#8a3cff', '#7ff3ff'], rank: 3 };
-const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
+const PROMPTS: Partial<Record<Prop['kind'], string>> = { gate: 'F  Hinab', npc: 'F  Reden', smith: 'F  Schmied', workbench: 'F  Werkbank', storage: 'F  Lager', campfire: 'F  Rasten', stairs: 'F  Hinab', portal: 'F  Nach Hause' };
 const SAVE_KEY = 'dungeon-in-a-backpack-save-v3';
 /** The player's deepest floor ever; kept apart from the save so a new game does not erase it. */
 const BEST_KEY = 'dungeon-in-a-backpack-best';
@@ -168,6 +170,9 @@ export class Game {
   smithWeapon = 0;
   smithGem = 0;
   sellArmed: number | null = null;
+  /** Which item the workbench shows, and the time left of the flash after crafting. */
+  benchIndex = 0;
+  benchFlash = 0;
   /** Screen pixels per game pixel; set by main.ts */
   pixelScale = 1;
 
@@ -345,7 +350,7 @@ export class Game {
     this.audio.update();
     if (this.input.wasPressed('n') && this.scene !== 'title') { const v = this.audio.toggleVolume(); this.say(v === 0 ? 'Ton aus' : v < 1 ? 'Ton leise' : 'Ton an'); }
     this.input.touchControls = this.scene === 'explore';
-    this.input.touchBack = this.input.touch.active && (this.scene === 'map' || this.scene === 'smith' || this.scene === 'gate');
+    this.input.touchBack = this.input.touch.active && (this.scene === 'map' || this.scene === 'smith' || this.scene === 'workbench' || this.scene === 'gate');
     switch (this.scene) {
       case 'title': this.title.update(dt); this.updateTitle(); break;
       case 'explore': this.updateExplore(dt); break;
@@ -353,6 +358,7 @@ export class Game {
       case 'map': if (this.input.wasPressed('m', 'escape', 'tab') || this.input.mouse.rightClicked) this.scene = 'explore'; break;
       case 'dead': if (this.input.wasPressed('enter', ' ') || (this.input.mouse.clicked && inBox(DEAD_BUTTON, this.input.mouse.x, this.input.mouse.y))) this.respawn(); break;
       case 'smith': this.updateSmith(); break;
+      case 'workbench': this.benchFlash = Math.max(0, this.benchFlash - dt); this.updateWorkbench(); break;
       case 'gate': this.updateGate(); break;
       case 'settings': this.updateSettings(); break;
     }
@@ -376,9 +382,10 @@ export class Game {
     if (this.scene === 'map') this.renderMap();
     if (this.scene === 'dead') this.renderDead();
     if (this.scene === 'smith') this.renderSmith();
+    if (this.scene === 'workbench') this.renderWorkbench();
     if (this.scene === 'gate') this.renderGate();
     if (this.scene === 'settings') this.renderSettings();
-    if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'gate' && this.scene !== 'settings') this.renderToast();
+    if (this.scene !== 'map' && this.scene !== 'smith' && this.scene !== 'workbench' && this.scene !== 'gate' && this.scene !== 'settings') this.renderToast();
     if (this.input.touch.active) this.renderTouch();
     if (this.effects.flash > 0) { c.fillStyle = `rgba(255,40,60,${this.effects.flash * 0.3})`; c.fillRect(0, 0, W, H); }
     if (this.lootFlash.t > 0) {
@@ -864,6 +871,7 @@ export class Game {
       if (pr.kind === 'storage') this.emitGlitter(pr.x, pr.y - 8, CHECKPOINT_GLOW, dt, 9);
       if (pr.kind === 'portal') this.emitGlitter(pr.x, pr.y - 14, PORTAL_GLOW, dt, 12);
       if (pr.kind === 'smith' && Math.random() < dt * 2.5) this.effects.emit(pr.x, pr.y - 10, 5, { colors: ['#fffbe0', '#ffd166', '#ff8a3d'], speed: 40, gravity: 120, max: 0.5 });
+      if (pr.kind === 'workbench' && Math.random() < dt * 1.5) this.effects.emit(pr.x + 6, pr.y - 14, 3, { colors: ['#fffbe0', '#ffd166', '#ff8a3d'], speed: 26, gravity: 90, max: 0.5 });
       if (pr.kind === 'campfire' && Math.random() < dt * 9) this.effects.emit(pr.x + (Math.random() - 0.5) * 6, pr.y - 8, 1, { colors: ['#fff3b0', '#ffa030', '#ff5a1f'], speed: 8, gravity: -40, max: 1.1 });
     }
     if (Math.random() < dt * 5) {
@@ -1261,6 +1269,11 @@ export class Game {
       prop.line = ((prop.line ?? 0) + 1) % NPCS[prop.npc].lines.length;
     } else if (prop.kind === 'smith') {
       this.openSmith();
+    } else if (prop.kind === 'workbench') {
+      this.benchIndex = 0;
+      this.benchFlash = 0;
+      this.toast.life = 0;
+      this.scene = 'workbench';
     } else if (prop.kind === 'portal') {
       this.stash = bankBackpack(this.stash, this.backpack.placements.map((pl) => pl.item));
       this.startRun();
@@ -1442,6 +1455,7 @@ export class Game {
       if (pr.kind === 'storage') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 46, color: '#7ff3ff', strength: 1, flicker: 0.1 });
       if (pr.kind === 'gate') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 70, color: '#9a5cff', strength: 1.1 + 0.2 * Math.sin(this.time * 2), flicker: 0.05, bloom: 0.8 });
       if (pr.kind === 'smith') lights.push({ x: pr.x - cam.x, y: pr.y - 10 - cam.y, radius: 36, color: '#ff9a4a', strength: 0.9, flicker: 0.2 });
+      if (pr.kind === 'workbench') lights.push({ x: pr.x + 6 - cam.x, y: pr.y - 13 - cam.y, radius: 30, color: '#ffb060', strength: 0.8 + 0.15 * Math.sin(this.time * 3), flicker: 0.15 });
       if (pr.kind === 'campfire') lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 78, color: '#ffa04a', strength: 1.3, flicker: 0.35, bloom: 0.8 });
       if (pr.kind === 'portal') lights.push({ x: pr.x - cam.x, y: pr.y - 14 - cam.y, radius: 64, color: '#b06bff', strength: 1.2 + 0.2 * Math.sin(this.time * 3), flicker: 0.1, bloom: 1 });
       if (pr.kind === 'stairs' && this.bossDefeated) lights.push({ x: pr.x - cam.x, y: pr.y - 8 - cam.y, radius: 40, color: '#b78aff', strength: 1, flicker: 0.15 });
@@ -2175,6 +2189,7 @@ export class Game {
     if (pr.kind === 'storage') drawSpriteTinted(this.ctx, art('chest'), x, y, '#7ff3ff', 0.45, 0);
     if (pr.kind === 'campfire') { this.pixels(CAMPFIRE_BASE, x, y); this.pixels(campfireFlame(this.time), x, y); }
     if (pr.kind === 'smith') this.pixels(anvilPixels(0.5 + 0.5 * Math.sin(this.time * 3)), x, y);
+    if (pr.kind === 'workbench') this.pixels(workbenchPixels(this.time), x, y);
     if (pr.kind === 'portal') {
       const c = this.ctx;
       c.globalAlpha = 0.55 + 0.1 * Math.sin(this.time * 4);
@@ -2912,7 +2927,7 @@ export class Game {
   /** Everything the map can mark, with its position in world pixels. */
   private mapMarkers(): Array<MarkerSource & { x: number; y: number; color?: string }> {
     const list: Array<MarkerSource & { x: number; y: number; color?: string }> = [];
-    for (const pr of this.props) if (pr.kind !== 'npc') list.push({ kind: pr.kind === 'chest' ? (pr.treasure ? 'treasure' : 'chest') : pr.kind === 'gate' ? 'stairs' : pr.kind, room: pr.room, opened: pr.kind === 'chest' && pr.opened, x: pr.x, y: pr.y - 4 });
+    for (const pr of this.props) if (pr.kind !== 'npc') list.push({ kind: pr.kind === 'chest' ? (pr.treasure ? 'treasure' : 'chest') : pr.kind === 'gate' ? 'stairs' : pr.kind === 'workbench' ? 'smith' : pr.kind, room: pr.room, opened: pr.kind === 'chest' && pr.opened, x: pr.x, y: pr.y - 4 });
     for (const dr of this.drops) {
       const room = roomAtTile(this.dungeon, Math.floor(dr.x / T), Math.floor((dr.y - 4) / T));
       if (room >= 0) list.push({ kind: 'loot', room, x: dr.x, y: dr.y - 4, color: bestGlow(dr.items)?.colors[1] });
@@ -3311,6 +3326,125 @@ export class Game {
     card(4, 'Gehen', () => undefined);
     if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 14, '#ffd166', 'center', 5);
     this.text('Pfeile oder Maus  Links/Rechts oder Rad: Waffe, Stein  Klick: ausführen', W / 2, y + h - 5, 'rgba(169,176,200,0.6)', 'center', 5);
+  }
+
+  /** What the workbench works on right now: the chosen item, its recipe and every material you own. */
+  private benchOffer(): { list: BenchItem[]; owned: BenchItem | undefined; recipe: Recipe | null; pool: Item[] } {
+    const list = benchItems(this.bagItems(), this.stash, wornItems(this.equipment), this.activeItem());
+    this.benchIndex = list.length ? Math.min(this.benchIndex, list.length - 1) : 0;
+    const owned = list[this.benchIndex];
+    return { list, owned, recipe: owned ? upgradeRecipe(owned.item) : null, pool: [...this.bagItems(), ...this.stash] };
+  }
+
+  private updateWorkbench(): void {
+    if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
+    const { list, owned, recipe, pool } = this.benchOffer();
+    const m = this.input.mouse, L = BENCH_LAYOUT;
+    let side = this.input.wasPressed('arrowleft', 'a', 'arrowup', 'w') ? -1 : this.input.wasPressed('arrowright', 'd', 'arrowdown', 's') ? 1 : 0;
+    if (m.wheel) side = m.wheel;
+    if (m.clicked && inBox(L.panel, m.x, m.y)) side = m.x < L.panel.x + L.panel.w / 2 ? -1 : 1;
+    if (side && list.length > 1) { this.benchIndex = moveSelection(this.benchIndex, side, list.length); this.audio.play('menu'); return; }
+    if (!this.input.wasPressed('enter', ' ') && !(m.clicked && inBox(L.button, m.x, m.y))) return;
+    if (!owned) { this.say('Keine Waffe und keine Rüstung da'); return; }
+    if (!recipe) { this.say('Schon Diamant: besser geht es nicht'); return; }
+    if (!canCraft(recipe, pool, this.player.gold)) {
+      this.say(missingFor(recipe, pool, this.player.gold).materials.length ? 'Zu wenig Material' : 'Zu wenig Gold');
+      return;
+    }
+    for (const { item, take } of takePlan(recipe.materials, pool)) {
+      item.count -= take;
+      if (item.count > 0) continue;
+      if (this.backpack.find(item.uid)) this.backpack.remove(item.uid);
+      else this.stash = this.stash.filter((it) => it !== item);
+    }
+    this.player.gold -= recipe.gold;
+    owned.item.tier = recipe.tier;
+    this.benchFlash = 1;
+    this.audio.play('upgrade');
+    this.effects.addShake(2);
+    const p = this.player, colors = ['#fffbe0', TIERS[recipe.tier].color, '#ffd166'];
+    this.effects.glowBurst(p.x, p.y - 12, colors, 20);
+    this.effects.emit(p.x, p.y - 14, 28, { colors, speed: 55, gravity: 100 });
+    this.say(`${itemLabel(owned.item)} geschmiedet (-${recipe.gold} Gold)`);
+    this.validateHands();
+    this.save();
+  }
+
+  private renderWorkbench(): void {
+    const c = this.ctx;
+    const { list, owned, recipe, pool } = this.benchOffer();
+    const x = 24, y = 24, w = W - 48, h = H - 48, L = BENCH_LAYOUT;
+    c.fillStyle = 'rgba(12,8,6,0.94)'; c.fillRect(x, y, w, h);
+    c.strokeStyle = '#c08a50'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    c.strokeStyle = 'rgba(255,176,96,0.35)'; c.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    this.pixels(workbenchPixels(this.time), x + 18, y + 18);
+    this.text('WERKBANK', x + 32, y + 13, '#ffb060', 'left', 8);
+    this.text(`${this.player.gold} Gold`, x + w - 8, y + 13, '#ffd166', 'right', 7);
+    const P = L.panel;
+    c.fillStyle = 'rgba(255,176,96,0.06)'; c.fillRect(P.x, P.y, P.w, P.h);
+    c.strokeStyle = 'rgba(192,138,80,0.6)'; c.strokeRect(P.x + 0.5, P.y + 0.5, P.w - 1, P.h - 1);
+    if (!owned) { this.text('Keine Waffe, keine Rüstung', P.x + P.w / 2, P.y + 50, '#6a7190', 'center', 5); return; }
+    const item = owned.item, mid = P.x + P.w / 2;
+    const where = { hand: 'IN DER HAND', worn: 'ANGEZOGEN', bag: 'IM RUCKSACK', stash: 'AUS DEM LAGER' }[owned.from];
+    this.text(where, mid, P.y + 10, owned.from === 'stash' ? '#7ff3ff' : '#8a8fa8', 'center', 5);
+    if (list.length > 1) {
+      this.text(`${this.benchIndex + 1}/${list.length}`, mid, P.y + 19, '#6a7190', 'center', 5);
+      c.fillStyle = '#ffb060';
+      for (let k = 0; k < 4; k++) { c.fillRect(P.x + 8 + k, P.y + 43 - k, 1, 1 + 2 * k); c.fillRect(P.x + P.w - 9 - k, P.y + 43 - k, 1, 1 + 2 * k); }
+    }
+    // a soft glow in the color of the next material behind the item, and sparks after crafting
+    const glow = recipe ? TIERS[recipe.tier].color : TIERS.diamond.color;
+    c.globalAlpha = 0.06 + 0.03 * Math.sin(this.time * 3) + this.benchFlash * 0.2;
+    c.fillStyle = glow;
+    for (const r of [24, 17, 11]) { c.beginPath(); c.arc(mid, P.y + 44, r + this.benchFlash * 8, 0, Math.PI * 2); c.fill(); }
+    c.globalAlpha = 1;
+    this.drawIcon(item, mid - 18, P.y + 26, 36, 36, 0);
+    if (this.benchFlash > 0) {
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2 + k, r = 10 + (1 - this.benchFlash) * 34;
+        c.fillStyle = k % 3 ? TIERS[item.tier].color : '#fffbe0';
+        c.globalAlpha = this.benchFlash;
+        c.fillRect(Math.round(mid + Math.cos(a) * r), Math.round(P.y + 44 + Math.sin(a) * r * 0.8), 2, 2);
+      }
+      c.globalAlpha = 1;
+    }
+    this.text(itemLabel(item), mid, P.y + 74, this.rarityColor(item), 'center', 6);
+    const now = tierStat(item, item.tier);
+    this.text(`${now.label} ${now.value}`, mid, P.y + 86, '#ffb3a0', 'center', 5);
+    this.text('Pfeile: wechseln', mid, P.y + P.h - 8, '#6a7190', 'center', 5);
+
+    // right: from which material to which, the stat gain, every material with have/need, the gold, the button
+    const rx = P.x + P.w + 8, rw = x + w - 8 - rx;
+    if (!recipe) {
+      this.text('Höchste Stufe erreicht', rx + rw / 2, P.y + 40, TIERS.diamond.color, 'center', 7);
+      this.text('Diamant lässt sich nicht weiter schmieden.', rx + rw / 2, P.y + 56, '#8a8fa8', 'center', 5);
+      return;
+    }
+    const cxm = rx + rw / 2;
+    this.text(TIERS[item.tier].name, cxm - 10, P.y + 11, TIERS[item.tier].color, 'right', 7);
+    c.fillStyle = '#ffb060'; c.fillRect(cxm - 5, P.y + 7, 8, 2); c.fillRect(cxm + 1, P.y + 5, 2, 6); c.fillRect(cxm + 3, P.y + 6, 1, 4);
+    this.text(TIERS[recipe.tier].name, cxm + 10, P.y + 11, TIERS[recipe.tier].color, 'left', 7);
+    const next = tierStat(item, recipe.tier);
+    const gain = next.value > now.value;
+    this.text(`${now.label} ${now.value} > ${next.value}${gain ? '' : '  (kaum Unterschied)'}`, cxm, P.y + 23, gain ? '#9bff5c' : '#c9b870', 'center', 5);
+    const have = materialCounts(pool);
+    recipe.materials.forEach((need, i) => {
+      const ly = P.y + 30 + i * 17, got = have[need.id] ?? 0, ok = got >= need.count;
+      c.fillStyle = ok ? 'rgba(155,255,92,0.07)' : 'rgba(255,77,106,0.07)'; c.fillRect(rx, ly, rw, 16);
+      this.drawIcon({ uid: -1, defId: need.id, tier: 'iron', rotation: 0, count: 1 }, rx + 3, ly + 2, 12, 12, 0);
+      this.text(ITEMS[need.id].name, rx + 20, ly + 11, '#c9cfdd', 'left', 5);
+      this.text(`${got}/${need.count}`, rx + rw - 4, ly + 11, ok ? '#9bff5c' : '#ff4d6a', 'right', 6);
+    });
+    const gy = P.y + 30 + recipe.materials.length * 17;
+    this.text('Gold', rx + 20, gy + 11, '#c9cfdd', 'left', 5);
+    this.text(`${recipe.gold} G`, rx + rw - 4, gy + 11, this.player.gold >= recipe.gold ? '#ffd166' : '#ff4d6a', 'right', 6);
+    const B = L.button, ready = canCraft(recipe, pool, this.player.gold);
+    const hover = inBox(B, this.input.mouse.x, this.input.mouse.y);
+    const pulse = ready ? 0.18 + 0.08 * Math.sin(this.time * 5) : 0.04;
+    c.fillStyle = ready ? `rgba(255,176,96,${pulse + (hover ? 0.1 : 0)})` : `rgba(255,255,255,${pulse})`; c.fillRect(B.x, B.y, B.w, B.h);
+    c.strokeStyle = ready ? '#ffb060' : 'rgba(169,176,200,0.3)'; c.strokeRect(B.x + 0.5, B.y + 0.5, B.w - 1, B.h - 1);
+    this.text(ready ? `Zu ${TIERS[recipe.tier].name} schmieden  (Enter)` : 'Es fehlt noch etwas', B.x + B.w / 2, B.y + 12, ready ? '#ffffff' : '#8a8fa8', 'center', 6);
+    if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 6, '#ffd166', 'center', 5);
   }
 
   private renderDead(): void {

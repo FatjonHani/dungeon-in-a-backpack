@@ -4,7 +4,7 @@ import { ROOM_TILES, TILE_FLOOR, TILE_WALL, type CrystalSpot, type Dungeon, type
 
 /**
  * The camp in front of the cave: a run starts here and the portal and death bring you back here.
- * It holds the storage chest, the smith, a campfire, a few people to talk to and the gate into the
+ * It holds the storage chest, the smith, the workbench, a campfire, a few people to talk to and the gate into the
  * dungeon, where the player picks the floor. Floor number 0 means the camp.
  */
 export const HUB_FLOOR = 0;
@@ -13,7 +13,7 @@ export type NpcId = 'smith' | 'sage' | 'scout';
 
 /** People in the camp: a name, an animated 0x72 sprite and what they say (German). */
 export const NPCS: Record<NpcId, { name: string; sprite: string; lines: string[] }> = {
-  smith: { name: 'Brom, der Schmied', sprite: 'dwarf_m_idle_anim', lines: ['Drei gleiche Steine? Ich mach dir einen besseren draus.', 'Leg Steine an deine Waffe, ich setz sie fest ein.', 'Gutes Gold für gute Arbeit.'] },
+  smith: { name: 'Brom, der Schmied', sprite: 'dwarf_m_idle_anim', lines: ['Drei gleiche Steine? Ich mach dir einen besseren draus.', 'Leg Steine an deine Waffe, ich setz sie fest ein.', 'Gutes Gold für gute Arbeit.', 'Bring Knochen und Zähne zur Werkbank, dann wird dein Eisen zu Silber.'] },
   sage: { name: 'Meister Alrik', sprite: 'wizzard_m_idle_anim', lines: ['Am Tor wählst du die Etage.', 'Jeder besiegte Boss öffnet die nächste Etage.', 'Stirbst du, bleibt dein Rucksack unten.'] },
   scout: { name: 'Späherin Ysra', sprite: 'lizard_f_idle_anim', lines: ['Tiefer unten liegt bessere Beute.', 'Man sagt, ganz unten ist Etage 100.', 'Das Portal nach dem Boss bringt dich sicher heim.'] },
 };
@@ -27,6 +27,7 @@ export const HUB_SPOTS = {
   storage: { x: 5, y: 6 },
   smith: { x: 18, y: 6 },
   smithNpc: { x: 20, y: 6 },
+  workbench: { x: 20, y: 10 },
   campfire: { x: 12, y: 9 },
   sage: { x: 8, y: 11 },
   scout: { x: 16, y: 11 },
@@ -44,6 +45,7 @@ export function generateHub(seed: number): Dungeon {
     { kind: 'gate', ...s.gate, room: 0 },
     { kind: 'storage', ...s.storage, room: 0 },
     { kind: 'smith', ...s.smith, room: 0 },
+    { kind: 'workbench', ...s.workbench, room: 0 },
     { kind: 'campfire', ...s.campfire, room: 0 },
     { kind: 'npc', npc: 'smith', ...s.smithNpc, room: 0 },
     { kind: 'npc', npc: 'sage', ...s.sage, room: 0 },

@@ -92,7 +92,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/biome.ts` | Which biome a floor has (stone, ice, lava), biome names and crystal colors |
 | `src/logic/dungeon.ts` | Floor generation from block shaped rooms (grid grows per floor), treasure chests in dead ends, torches and neon crystal clusters |
 | `src/logic/decor.ts` | Room themes (hall, storage, crypt, plain), floor styles, flame color per floor, columns, crates and skulls |
-| `src/logic/hub.ts` | The camp in front of the cave (floor 0): storage, smith, NPCs, campfire and the gate that picks the floor |
+| `src/logic/hub.ts` | The camp in front of the cave (floor 0): storage, smith, workbench, NPCs, campfire and the gate that picks the floor |
 | `src/logic/gems.ts` | Gem grades, no stacking of the same element, combos, fusion and sockets at the smith |
 | `src/logic/equipment.ts` | Equipment window: four armor slots (helmet, chest, legs, boots), only worn armor protects, the shield counts in the hand, how the knight looks (bands per armor part) |
 | `src/logic/smith.ts` | The smith: weapons and gems from backpack and storage, sell prices |
@@ -104,7 +104,7 @@ When the owner opens a new issue, sort it into one of these lists by the same ru
 | `src/logic/run.ts` | The run loop: storage only at home, campfires, what death costs, the portal home |
 | `src/logic/rarity.ts` | Loot rarity: chances per floor and source, bonuses (damage, speed, crit, life steal, armor), unique effects of legendary and mythic weapons |
 | `src/logic/quest.ts` | Main quest: goal floor 100, legendary record 55, the player's deepest floor, record news and gauge positions |
-| `src/logic/crafting.ts` | Crafting (#29): which monster drops which material and how many |
+| `src/logic/crafting.ts` | Crafting (#29): which monster drops which material and how many, workbench recipes that lift weapons and armor one material up |
 | `src/logic/loot.ts` | What chests, treasure chests, enemies and bosses drop |
 | `src/game/game.ts` | Scenes (title, explore, backpack, map, death), player actions, enemy behavior, rendering |
 | `src/game/depth-gauge.ts` | Depth gauge from floor 1 to 100 with record crown, deepest floor marker and the current floor (title and HUD) |
