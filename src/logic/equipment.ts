@@ -1,5 +1,5 @@
-import { defOf, TIER_ORDER, type Item, type Tier } from './items';
-import { itemDefense } from './weapons';
+import { ARMOR_SETS, defOf, TIER_ORDER, TIERS, type ArmorSet, type Item, type Ramp, type SetBonus, type Tier } from './items';
+import { itemDefense, type HandProfile } from './weapons';
 
 /**
  * The equipment window (#13): armor slots next to the backpack, like in Minecraft. One item per slot.
@@ -53,9 +53,40 @@ export function wornItems(equipment: Equipment): Item[] {
   return ARMOR_SLOTS.map((slot) => equipment[slot]).filter((item): item is Item => item !== null);
 }
 
-/** Armor of the player: only worn items count. */
+/** Armor of the player: only worn items count, plus the armor of a complete set. */
 export function equipmentDefense(equipment: Equipment): number {
-  return wornItems(equipment).reduce((sum, item) => sum + itemDefense(item), 0);
+  return wornItems(equipment).reduce((sum, item) => sum + itemDefense(item), 0) + setBonus(equipment).defense;
+}
+
+/** How many pieces of this set are worn (0 to 4). */
+export function setCount(equipment: Equipment, set: ArmorSet): number {
+  return wornItems(equipment).filter((item) => item.set === set).length;
+}
+
+/** The set whose four pieces are all worn, or null. */
+export function activeSet(equipment: Equipment): ArmorSet | null {
+  const set = equipment.helmet?.set;
+  return set && setCount(equipment, set) === ARMOR_SLOTS.length ? set : null;
+}
+
+/** The bonus of the complete set, or nothing. */
+export function setBonus(equipment: Equipment): SetBonus {
+  const set = activeSet(equipment);
+  return set ? ARMOR_SETS[set].bonus : { defense: 0, damage: 0, lifesteal: 0 };
+}
+
+/** Adds the set bonus (more damage, life steal) to an attack; shields, potions and empty hands stay as they are. */
+export function withSetBonus(profile: HandProfile, bonus: SetBonus): HandProfile {
+  if (profile.damage <= 0 || profile.style === 'block' || profile.style === 'drink' || profile.style === 'none') return profile;
+  if (!bonus.damage && !bonus.lifesteal) return profile;
+  const lifesteal = (profile.lifesteal ?? 0) + bonus.lifesteal;
+  return { ...profile, damage: Math.round(profile.damage * (1 + bonus.damage)), ...(lifesteal ? { lifesteal } : {}) };
+}
+
+/** The colour ramp of every worn part: a set piece shows its set, other armor its material. */
+export function wornRamps(equipment: Equipment): Record<ArmorSlot, Ramp | null> {
+  const ramp = (item: Item | null) => (item ? (item.set ? ARMOR_SETS[item.set].ramp : TIERS[item.tier].ramp) : null);
+  return { helmet: ramp(equipment.helmet), body: ramp(equipment.body), legs: ramp(equipment.legs), boots: ramp(equipment.boots) };
 }
 
 export type WornLook = Record<ArmorSlot, Tier | null>;
