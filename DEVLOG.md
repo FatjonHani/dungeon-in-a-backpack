@@ -2,6 +2,19 @@
 
 Newest entries first. Every agent run adds one entry.
 
+## 2027-01-02 – Day 21: armor sets from the workbench (#29 part 3)
+
+- #29 is split over several days and parts 1 and 2 are merged, so today the last part: armor sets. Before, the workbench could only lift gear one material up, and it did not matter which armor pieces you combined.
+- Two sets: "Knochen" (bone) and "Ork" (orc). Any helmet, chest armor, greaves or boots becomes a set piece at the workbench; the material stays. Bone costs 5 bones, 2 slime gel and 40 gold per piece. Orc costs 2 orc teeth, 1 orc horn, 3 rotten flesh and 120 gold, so it needs boss kills.
+- Every set piece gives one extra armor. All four pieces of one set give the set bonus: bone +4 armor and 5% life steal, orc +20% damage and +2 armor. Mixing sets gives no bonus, so the player has to decide which set to chase.
+- Set pieces repaint the knight in the set colors (ivory bone, dark green orc), in the dungeon, in the equipment window and on the items. A complete set lets motes in its color rise around the knight and tints the light in the equipment window, which now shows the set name and "4/4 Bonus an".
+- The workbench has tabs on top ("Stufe", "Knochen", "Ork"): up and down or a click pick the recipe, left and right pick the item. The set recipe shows how many pieces are worn, what all four give and the armor gain. The tooltip of a set piece shows the set count and the bonus.
+- Pure rules: `ARMOR_SETS` and `SET_PIECE_ARMOR` in `src/logic/items.ts`, `SET_RECIPES`, `setRecipe` and `benchOptions` in `src/logic/crafting.ts`, `setCount`, `activeSet`, `setBonus`, `withSetBonus` and `wornRamps` in `src/logic/equipment.ts`. New unit tests in `tests/armor-sets.test.ts`.
+- Checked in headless Chrome: camp, walking, the workbench with both set tabs, crafting bone boots, the full bone set on the knight, the backpack with the set tooltip and orc boots; no page errors.
+- #29 is now complete (the dragon armor from a hard boss can come with the biome bosses of #16 part 2).
+
+Metrics: no warnings before and after. Weapon balance unchanged. JavaScript bundle 71.2 kB → 72.3 kB gzip.
+
 ## 2027-01-01 – Day 20: the workbench in the camp (#29 part 2)
 
 - #29 is split over several days and part 1 (materials) is merged, so today part 2. Before, the monster materials had no use at all; they only took backpack space.

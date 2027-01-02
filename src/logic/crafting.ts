@@ -1,12 +1,13 @@
 import type { EnemyId } from './combat';
-import { createItem, defOf, hasTier, ITEMS, TIER_ORDER, TIERS, type Item, type Tier } from './items';
+import { slotFor } from './equipment';
+import { ARMOR_SETS, createItem, defOf, hasTier, ITEMS, SET_PIECE_ARMOR, TIER_ORDER, TIERS, type ArmorSet, type Item, type Tier } from './items';
 import { bonusTotal } from './rarity';
 import type { Rng } from './rng';
 
 /**
  * Crafting (#29). Part 1: monsters drop materials. They are small items that stack, so carrying them
- * costs backpack space and the player has to decide what to keep. The workbench that turns them into
- * upgrades follows in part 2.
+ * costs backpack space and the player has to decide what to keep. Part 2 is the workbench with
+ * material upgrades, part 3 the armor sets.
  */
 export type MaterialDrop = { id: string; chance: number; min: number; max: number };
 
@@ -46,7 +47,8 @@ export const MATERIAL_IDS = Object.values(ITEMS).filter((def) => def.kind === 'm
  * materials, so the player has to go deeper and beat bosses before gear gets strong.
  */
 export type Need = { id: string; count: number };
-export type Recipe = { tier: Tier; materials: Need[]; gold: number };
+/** A workbench recipe: the material the item ends up with and, for set recipes, the set it joins. */
+export type Recipe = { tier: Tier; set?: ArmorSet; materials: Need[]; gold: number };
 
 export const UPGRADE_RECIPES: Record<Exclude<Tier, 'iron'>, { materials: Need[]; gold: number }> = {
   silver: { materials: [{ id: 'slimeGel', count: 4 }, { id: 'bone', count: 4 }], gold: 60 },
@@ -60,6 +62,28 @@ export function upgradeRecipe(item: Item): Recipe | null {
   const next = TIER_ORDER[TIER_ORDER.indexOf(item.tier) + 1];
   if (!next || next === 'iron') return null;
   return { tier: next, ...UPGRADE_RECIPES[next] };
+}
+
+/**
+ * Part 3: armor sets. Any helmet, chest armor, greaves or boots can be turned into a set piece (the
+ * material stays). A piece gives one extra armor, and all four pieces of one set together give the
+ * set bonus. Bone armor is cheap and defensive; orc armor needs boss materials and hits harder.
+ */
+export const SET_RECIPES: Record<ArmorSet, { materials: Need[]; gold: number }> = {
+  bone: { materials: [{ id: 'bone', count: 5 }, { id: 'slimeGel', count: 2 }], gold: 40 },
+  orc: { materials: [{ id: 'orcTooth', count: 2 }, { id: 'orcHorn', count: 1 }, { id: 'rottenFlesh', count: 3 }], gold: 120 },
+};
+
+/** The recipe that turns this armor piece into a piece of the set, or null (no wearable armor, or already that set). */
+export function setRecipe(item: Item, set: ArmorSet): Recipe | null {
+  if (!slotFor(item) || item.set === set) return null;
+  return { tier: item.tier, set, ...SET_RECIPES[set] };
+}
+
+/** Everything the workbench can do with an item: the next material first, then the sets. */
+export function benchOptions(item: Item): Recipe[] {
+  const sets = (Object.keys(ARMOR_SETS) as ArmorSet[]).map((set) => setRecipe(item, set));
+  return [upgradeRecipe(item), ...sets].filter((r): r is Recipe => r !== null);
 }
 
 /** How many of each material lie in these items (stacks add up). */
@@ -117,10 +141,10 @@ export function benchItems(bag: Item[], stash: Item[], worn: Item[], inHand?: It
   return list;
 }
 
-/** The main number of an item on a given material: damage for weapons, armor for armor. */
-export function tierStat(item: Item, tier: Tier): { label: string; value: number } {
+/** The main number of an item on a given material: damage for weapons, armor for armor (with a set piece's extra armor). */
+export function tierStat(item: Item, tier: Tier, set = item.set): { label: string; value: number } {
   const def = defOf(item);
   const mult = TIERS[tier].multiplier;
-  if (def.kind === 'armor') return { label: 'Rüstung', value: Math.round((def.defense ?? 0) * mult * (1 + bonusTotal(item.bonuses, 'defense'))) };
+  if (def.kind === 'armor') return { label: 'Rüstung', value: Math.round((def.defense ?? 0) * mult * (1 + bonusTotal(item.bonuses, 'defense'))) + (set ? SET_PIECE_ARMOR : 0) };
   return { label: 'Schaden', value: Math.round((def.damage ?? 0) * mult * (1 + bonusTotal(item.bonuses, 'damage'))) };
 }

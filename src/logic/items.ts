@@ -28,6 +28,21 @@ export type ItemDef = {
 /** A metal colour ramp: shadow, base and highlight. */
 export type Ramp = [string, string, string];
 
+/** Armor sets from the workbench (#29 part 3): every armor piece can be turned into a set piece. */
+export type ArmorSet = 'bone' | 'orc';
+
+/** What wearing all four pieces of a set gives: flat armor, more damage and life steal. */
+export type SetBonus = { defense: number; damage: number; lifesteal: number };
+
+/** Name, look and bonus of every set. The ramp repaints the armor like a material does. */
+export const ARMOR_SETS: Record<ArmorSet, { name: string; color: string; ramp: Ramp; bonus: SetBonus; text: string }> = {
+  bone: { name: 'Knochen', color: '#f2e6c4', ramp: ['#5e523c', '#c9bb94', '#fff8e4'], bonus: { defense: 4, damage: 0, lifesteal: 0.05 }, text: '+4 Rüstung, 5% Lebensraub' },
+  orc: { name: 'Ork', color: '#9bd15a', ramp: ['#2a3619', '#6f8a3a', '#d4ec86'], bonus: { defense: 2, damage: 0.2, lifesteal: 0 }, text: '+20% Schaden, +2 Rüstung' },
+};
+
+/** Every set piece gives one extra armor on its own, even before the set is complete. */
+export const SET_PIECE_ARMOR = 1;
+
 export const TIERS: Record<Tier, { name: string; multiplier: number; color: string; ramp: Ramp }> = {
   iron: { name: 'Eisen', multiplier: 1, color: '#a9b0c8', ramp: ['#454a60', '#8d93ab', '#dde2ee'] },
   silver: { name: 'Silber', multiplier: 1.3, color: '#dfe7ff', ramp: ['#5d6a92', '#c2cff0', '#ffffff'] },
@@ -84,6 +99,8 @@ export type Item = {
   bonuses?: Bonus[];
   /** Unique effect of legendary and mythic weapons. */
   unique?: Unique;
+  /** Armor set this piece belongs to (crafted at the workbench). */
+  set?: ArmorSet;
 };
 
 let nextUid = 1;
@@ -112,7 +129,7 @@ export function isMaterial(def: ItemDef): boolean {
 export function itemLabel(item: Item): string {
   const def = defOf(item);
   if (def.kind === 'gem' && item.tier !== 'iron') return `${item.tier === 'gold' ? 'Perfekter' : 'Geschliffener'} ${def.name}`;
-  const tier = hasTier(def) && item.tier !== 'iron' ? `${TIERS[item.tier].name}-` : '';
+  const tier = item.set ? `${ARMOR_SETS[item.set].name}-` : hasTier(def) && item.tier !== 'iron' ? `${TIERS[item.tier].name}-` : '';
   const count = item.count > 1 ? ` ×${item.count}` : '';
   return `${tier}${def.name}${count}`;
 }

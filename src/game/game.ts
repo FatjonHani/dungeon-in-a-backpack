@@ -3,9 +3,9 @@ import { drawDepthGauge } from './depth-gauge';
 import { Backpack, SUB } from '../logic/backpack';
 import { ENEMIES, BASE_HP, scaleEnemy, type EnemyDef } from '../logic/combat';
 import { generateDungeon, hasLineOfSight, isWalkable, ROOM_TILES, roomAtTile, tileAt, TILE_DOOR, TILE_WALL, type CrystalSpot, type Dungeon } from '../logic/dungeon';
-import { createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type Element, type Item, type Tier } from '../logic/items';
+import { ARMOR_SETS, createItem, defOf, hasTier, isWeapon, itemLabel, ITEMS, TIER_ORDER, TIERS, type ArmorSet, type Element, type Item, type Tier } from '../logic/items';
 import { rollLoot, type LootSource } from '../logic/loot';
-import { benchItems, canCraft, missingFor, materialCounts, rollMaterials, takePlan, tierStat, upgradeRecipe, type BenchItem, type Recipe } from '../logic/crafting';
+import { benchItems, benchOptions, canCraft, missingFor, materialCounts, rollMaterials, takePlan, tierStat, type BenchItem, type Recipe } from '../logic/crafting';
 import { DODGE_COOLDOWN, DODGE_RETRY, DODGE_SPEED, TACTICS, dodgeChance, dodgeDirection, flowField, nextStep, orbitTarget, packOf, shotThreatens, shouldOrbit } from '../logic/ai';
 import { barValue, inBox, moveSelection, rowAt, titleMenu, titleRows, type Box } from '../logic/menu';
 import { changeSetting, displayText, SETTING_LABELS, SETTING_ROWS, settingText, type SettingKey } from '../logic/settings';
@@ -19,9 +19,9 @@ import { MAP_ICONS, mapScale, roomVisibility, visibleMarkers, type MarkerKind, t
 import { createRng, type Rng } from '../logic/rng';
 import { cellsOf, rotateTimes, SHAPES } from '../logic/shapes';
 import { FIREBALL, FROST_STAFF, freezeTime, splashProfile, splashTargets, applyElements, itemDefense, chainProfile, chainTargets, interruptsWindup, pierceProfile, arrowCount, damageToPlayer, handProfile, meleeHits, rollHit, statusDps, takeArrow, type HandProfile, type Status } from '../logic/weapons';
-import { ARMOR_SLOTS, bestShine, bestToWear, emptyEquipment, equip, fits, playerDefense, restoreEquipment, SLOT_NAMES, slotFor, unequip, wearsAnything, wornItems, wornLook, type ArmorSlot, type Equipment, type WornLook } from '../logic/equipment';
+import { activeSet, ARMOR_SLOTS, bestShine, bestToWear, emptyEquipment, equip, fits, playerDefense, restoreEquipment, setBonus, setCount, SLOT_NAMES, slotFor, unequip, wearsAnything, withSetBonus, wornItems, wornLook, wornRamps, type ArmorSlot, type Equipment } from '../logic/equipment';
 import { Effects, Lighting, type Light } from '../render/effects';
-import { drawKnightMetal, drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize, type KnightRamps } from '../render/sprites';
+import { drawKnightMetal, drawSprite, drawSpriteMetal, drawSpriteTinted, spriteSize } from '../render/sprites';
 import { art, FLOOR_TILES } from './art';
 import { Input } from './input';
 import { CRYSTALS, NEON, clusterShards, crystalPulse } from '../render/neon';
@@ -44,8 +44,12 @@ const SMITH_LAYOUT = {
   panel: { x: 32, y: 46, w: 112, h: H - 48 - 42 },
   card: (i: number): { x: number; y: number; w: number; h: number } => ({ x: 152, y: 46 + (i - 1) * 31, w: W - 24 - 8 - 152, h: 28 }),
 };
-/** The workbench window: the item panel on the left (click a half to switch) and the craft button. */
-const BENCH_LAYOUT = { panel: { x: 32, y: 46, w: 120, h: 126 }, button: { x: 160, y: 152, w: W - 32 - 160, h: 18 } };
+/** The workbench window: the item panel on the left (click a half to switch), the recipe tabs on top and the craft button. */
+const BENCH_LAYOUT = {
+  panel: { x: 32, y: 46, w: 120, h: 126 },
+  button: { x: 160, y: 152, w: W - 32 - 160, h: 18 },
+  tab: (i: number): { x: number; y: number; w: number; h: number } => ({ x: 130 + i * 52, y: 28, w: 48, h: 12 }),
+};
 /** The button on the death screen. */
 const DEAD_BUTTON = { x: W / 2 - 80, y: H / 2 + 20, w: 160, h: 17 };
 const T = 16;
@@ -172,6 +176,8 @@ export class Game {
   sellArmed: number | null = null;
   /** Which item the workbench shows, and the time left of the flash after crafting. */
   benchIndex = 0;
+  /** Which recipe of the item the workbench shows: next material, bone set or orc set. */
+  benchOption = 0;
   benchFlash = 0;
   /** Screen pixels per game pixel; set by main.ts */
   pixelScale = 1;
@@ -304,6 +310,7 @@ export class Game {
     if (it.rarity) item.rarity = it.rarity;
     if (it.bonuses) item.bonuses = it.bonuses.map((b) => ({ ...b }));
     if (it.unique && UNIQUES[it.unique]) item.unique = it.unique;
+    if (it.set && ARMOR_SETS[it.set]) item.set = it.set;
     return item;
   }
 
@@ -648,7 +655,7 @@ export class Game {
   private useActive(allowed: boolean): void {
     if (this.useCd > 0 || !allowed) return;
     const item = this.activeItem();
-    const profile = handProfile(this.backpack, item);
+    const profile = withSetBonus(handProfile(this.backpack, item), setBonus(this.equipment));
     const p = this.player;
     if (profile.style === 'none' || profile.style === 'block') return;
     if (profile.style === 'drink') { if (item) this.drink(item); this.useCd = profile.cooldown; return; }
@@ -1271,6 +1278,7 @@ export class Game {
       this.openSmith();
     } else if (prop.kind === 'workbench') {
       this.benchIndex = 0;
+      this.benchOption = 0;
       this.benchFlash = 0;
       this.toast.life = 0;
       this.scene = 'workbench';
@@ -1740,7 +1748,10 @@ export class Game {
     if (p.hurt > 0) drawSpriteTinted(c, name, x, y, '#ff4d6a', 0.5, this.time * 8, p.flip);
     else if (wearsAnything(worn)) {
       // every worn piece repaints its part of the knight in its material: head, body, legs and feet
-      drawKnightMetal(c, name, x, y, knightRamps(worn), this.time * (p.moving ? 10 : 6), p.flip);
+      drawKnightMetal(c, name, x, y, wornRamps(this.equipment), this.time * (p.moving ? 10 : 6), p.flip);
+      // a complete set lets motes in its colour rise around the knight
+      const set = activeSet(this.equipment);
+      if (set && Math.random() < 0.25) this.effects.emit(p.x + (Math.random() - 0.5) * 12, p.y - 2 - Math.random() * 14, 1, { colors: ['#ffffff', ARMOR_SETS[set].color, ARMOR_SETS[set].ramp[1]], speed: 6, gravity: -22, max: 0.9 });
       this.sparkleArmor(worn.helmet, p.x, p.y - 14);
       this.sparkleArmor(worn.body, p.x, p.y - 6);
       this.sparkleArmor(worn.legs, p.x, p.y - 3);
@@ -1759,7 +1770,8 @@ export class Game {
 
   /** Draws equipment: armor gets its metal repainted in the material, weapons get a colour wash. */
   private drawGear(item: Item, name: string, x: number, y: number, tint: number, scale = 1, rotation = 0): void {
-    if (defOf(item).kind === 'armor' && item.tier !== 'iron') drawSpriteMetal(this.ctx, name, x, y, TIERS[item.tier].ramp, TIERS[item.tier].ramp, 0, 0, false, scale, rotation);
+    const ramp = item.set ? ARMOR_SETS[item.set].ramp : TIERS[item.tier].ramp;
+    if (defOf(item).kind === 'armor' && (item.set || item.tier !== 'iron')) drawSpriteMetal(this.ctx, name, x, y, ramp, ramp, 0, 0, false, scale, rotation);
     else drawSpriteTinted(this.ctx, name, x, y, TIERS[item.tier].color, tint, 0, false, scale, rotation);
   }
 
@@ -2748,7 +2760,7 @@ export class Game {
       this.drawIcon(item, s.x + 2, s.y + 2, s.s - 4, s.s - 4, 0);
       if (item.count > 1) this.text(`${item.count}`, s.x + s.s - 2, s.y + s.s - 2, '#ffffff', 'right', 6);
     });
-    const held = handProfile(bag, this.activeItem());
+    const held = withSetBonus(handProfile(bag, this.activeItem()), setBonus(this.equipment));
     this.text(`Leben ${Math.ceil(this.player.hp)}/${this.player.maxHp}  In der Hand ${held.damage} Schaden  Rüstung ${playerDefense(this.equipment, this.activeItem())}  Pfeile ${arrowCount(bag)}`, 8, H - 18, '#c9cfdd', 'left', 6);
     this.text(this.invMode === 'bag' ? 'Ziehen: verschieben  Maus auf Item + 1-5: Leiste  R: drehen' : 'Ziehen  Shift+Klick: schnell packen  1-5: Leiste  R: drehen', 8, H - 6, 'rgba(201,207,221,0.7)', 'left', 6);
     c.fillStyle = '#5a3a26'; c.fillRect(W - 66, 6, 60, 14);
@@ -2793,7 +2805,8 @@ export class Game {
     const kx = P.x + 53, ky = P.y + 116;
     const look = wornLook(this.equipment);
     const shine = bestShine(look);
-    const glowColor = shine ? TIERS[shine].color : '#7ff3ff';
+    const full = activeSet(this.equipment);
+    const glowColor = full ? ARMOR_SETS[full].color : shine ? TIERS[shine].color : '#7ff3ff';
     const halo = c.createRadialGradient(kx, ky - 40, 2, kx, ky - 40, 40);
     halo.addColorStop(0, glowColor + '55'); halo.addColorStop(1, glowColor + '00');
     c.fillStyle = halo; c.fillRect(kx - 26, ky - 84, 52, 84);
@@ -2802,7 +2815,7 @@ export class Game {
     c.fillStyle = glowColor; c.globalAlpha = 0.45 + 0.25 * Math.sin(this.time * 3); c.fillRect(kx - 18, ky - 3, 36, 1); c.globalAlpha = 1;
     const name = art('heroIdle');
     const frame = this.time * 6;
-    if (wearsAnything(look)) drawKnightMetal(c, name, kx, ky - 2, knightRamps(look), frame, false, 3); else drawSprite(c, name, kx, ky - 2, frame, false, 3);
+    if (wearsAnything(look)) drawKnightMetal(c, name, kx, ky - 2, wornRamps(this.equipment), frame, false, 3); else drawSprite(c, name, kx, ky - 2, frame, false, 3);
     // gold and diamond armor glitters on the big knight too
     if (shine) for (let k = 0; k < 3; k++) {
       const t = (this.time * 0.7 + k * 0.37) % 1;
@@ -2840,8 +2853,18 @@ export class Game {
     c.fillStyle = '#a0c8ff'; c.fillRect(ax, ay, 7, 6); c.fillRect(ax + 1, ay + 6, 5, 1); c.fillRect(ax + 2, ay + 7, 3, 1);
     c.fillStyle = '#e8f4ff'; c.fillRect(ax + 1, ay + 1, 2, 2);
     this.text(`Rüstung ${def}`, ax + 11, ay + 6, '#a0c8ff', 'left', 6);
-    this.text('Rechtsklick:', P.x + P.w / 2, P.y + P.h - 13, '#6a7190', 'center', 5);
-    this.text('an / aus', P.x + P.w / 2, P.y + P.h - 5, '#6a7190', 'center', 5);
+    // the set with the most worn pieces replaces the hint: its name and count, glowing once all four are on
+    const sets = (Object.keys(ARMOR_SETS) as ArmorSet[]).map((set) => ({ set, n: setCount(this.equipment, set) })).sort((a, b) => b.n - a.n);
+    if (sets[0].n > 0) {
+      const { set, n } = sets[0], color = full ? ARMOR_SETS[set].color : '#8a8fa8';
+      c.globalAlpha = full ? 0.75 + 0.25 * Math.sin(this.time * 4) : 1;
+      this.text(`${ARMOR_SETS[set].name}-Set`, P.x + P.w / 2, P.y + P.h - 13, color, 'center', 5);
+      this.text(full ? `${n}/4 Bonus an` : `${n}/4 Teile`, P.x + P.w / 2, P.y + P.h - 5, color, 'center', 5);
+      c.globalAlpha = 1;
+    } else {
+      this.text('Rechtsklick:', P.x + P.w / 2, P.y + P.h - 13, '#6a7190', 'center', 5);
+      this.text('an / aus', P.x + P.w / 2, P.y + P.h - 5, '#6a7190', 'center', 5);
+    }
   }
 
   private drawIcon(item: Item, x: number, y: number, w: number, h: number, rotation: number): void {
@@ -2908,10 +2931,15 @@ export class Game {
     const slot = slotFor(item);
     if (slot) lines.push([this.equipment[slot] === item ? 'Angezogen' : 'Schützt nur angezogen: Rechtsklick', this.equipment[slot] === item ? '#6be07a' : '#ffd166']);
     if (def.id === 'shield') lines.push(['In der Hand: Klick halten = blocken', '#a0c8ff']);
+    if (item.set) {
+      const info = ARMOR_SETS[item.set], n = setCount(this.equipment, item.set);
+      lines.push([`${info.name}-Set ${n}/4 angezogen`, n === 4 ? info.color : '#c9cfdd']);
+      lines.push([`Alle 4: ${info.text}`, n === 4 ? info.color : '#8a8fa8']);
+    }
     if (def.heal) lines.push([`Heilt ${def.heal}`, '#a0ffb0']);
     for (const sk of item.sockets ?? []) lines.push([`Eingesetzt: ${gemName(sk)}`, elementColor(ITEMS[sk.defId].element!)]);
     if (profile.combo) lines.push([`Kombo: ${profile.combo}`, '#ffd166']);
-    if (def.kind === 'material') lines.push([`Material  stapelt bis ${def.stack}  Werkbank kommt bald`, '#c8e6a0']);
+    if (def.kind === 'material') lines.push([`Material  stapelt bis ${def.stack}  für die Werkbank`, '#c8e6a0']);
     if (def.kind === 'gem') lines.push([`Stärke ${gemLevel(item)} von 3  3 gleiche = 1 besserer (Schmied)`, '#e0a6ff']);
     lines.push([def.description, '#a9b0c8']);
     c.font = '6px "Press Start 2P", monospace';
@@ -3329,21 +3357,27 @@ export class Game {
   }
 
   /** What the workbench works on right now: the chosen item, its recipe and every material you own. */
-  private benchOffer(): { list: BenchItem[]; owned: BenchItem | undefined; recipe: Recipe | null; pool: Item[] } {
+  private benchOffer(): { list: BenchItem[]; owned: BenchItem | undefined; options: Recipe[]; recipe: Recipe | null; pool: Item[] } {
     const list = benchItems(this.bagItems(), this.stash, wornItems(this.equipment), this.activeItem());
     this.benchIndex = list.length ? Math.min(this.benchIndex, list.length - 1) : 0;
     const owned = list[this.benchIndex];
-    return { list, owned, recipe: owned ? upgradeRecipe(owned.item) : null, pool: [...this.bagItems(), ...this.stash] };
+    const options = owned ? benchOptions(owned.item) : [];
+    this.benchOption = options.length ? Math.min(this.benchOption, options.length - 1) : 0;
+    return { list, owned, options, recipe: options[this.benchOption] ?? null, pool: [...this.bagItems(), ...this.stash] };
   }
 
   private updateWorkbench(): void {
     if (this.input.wasPressed('escape', 'tab', 'e', 'f')) { this.scene = 'explore'; return; }
-    const { list, owned, recipe, pool } = this.benchOffer();
+    const { list, owned, options, recipe, pool } = this.benchOffer();
     const m = this.input.mouse, L = BENCH_LAYOUT;
-    let side = this.input.wasPressed('arrowleft', 'a', 'arrowup', 'w') ? -1 : this.input.wasPressed('arrowright', 'd', 'arrowdown', 's') ? 1 : 0;
+    let side = this.input.wasPressed('arrowleft', 'a') ? -1 : this.input.wasPressed('arrowright', 'd') ? 1 : 0;
     if (m.wheel) side = m.wheel;
     if (m.clicked && inBox(L.panel, m.x, m.y)) side = m.x < L.panel.x + L.panel.w / 2 ? -1 : 1;
-    if (side && list.length > 1) { this.benchIndex = moveSelection(this.benchIndex, side, list.length); this.audio.play('menu'); return; }
+    if (side && list.length > 1) { this.benchIndex = moveSelection(this.benchIndex, side, list.length); this.benchOption = 0; this.audio.play('menu'); return; }
+    // up and down or a click on a tab pick the recipe: next material or an armor set
+    const step = this.input.wasPressed('arrowup', 'w') ? -1 : this.input.wasPressed('arrowdown', 's') ? 1 : 0;
+    const tab = m.clicked ? options.findIndex((_, i) => inBox(L.tab(i), m.x, m.y)) : -1;
+    if ((step || tab >= 0) && options.length > 1) { this.benchOption = tab >= 0 ? tab : moveSelection(this.benchOption, step, options.length); this.audio.play('menu'); return; }
     if (!this.input.wasPressed('enter', ' ') && !(m.clicked && inBox(L.button, m.x, m.y))) return;
     if (!owned) { this.say('Keine Waffe und keine Rüstung da'); return; }
     if (!recipe) { this.say('Schon Diamant: besser geht es nicht'); return; }
@@ -3359,10 +3393,11 @@ export class Game {
     }
     this.player.gold -= recipe.gold;
     owned.item.tier = recipe.tier;
+    if (recipe.set) owned.item.set = recipe.set;
     this.benchFlash = 1;
     this.audio.play('upgrade');
     this.effects.addShake(2);
-    const p = this.player, colors = ['#fffbe0', TIERS[recipe.tier].color, '#ffd166'];
+    const p = this.player, colors = ['#fffbe0', recipe.set ? ARMOR_SETS[recipe.set].color : TIERS[recipe.tier].color, '#ffd166'];
     this.effects.glowBurst(p.x, p.y - 12, colors, 20);
     this.effects.emit(p.x, p.y - 14, 28, { colors, speed: 55, gravity: 100 });
     this.say(`${itemLabel(owned.item)} geschmiedet (-${recipe.gold} Gold)`);
@@ -3372,7 +3407,7 @@ export class Game {
 
   private renderWorkbench(): void {
     const c = this.ctx;
-    const { list, owned, recipe, pool } = this.benchOffer();
+    const { list, owned, options, recipe, pool } = this.benchOffer();
     const x = 24, y = 24, w = W - 48, h = H - 48, L = BENCH_LAYOUT;
     c.fillStyle = 'rgba(12,8,6,0.94)'; c.fillRect(x, y, w, h);
     c.strokeStyle = '#c08a50'; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
@@ -3393,7 +3428,7 @@ export class Game {
       for (let k = 0; k < 4; k++) { c.fillRect(P.x + 8 + k, P.y + 43 - k, 1, 1 + 2 * k); c.fillRect(P.x + P.w - 9 - k, P.y + 43 - k, 1, 1 + 2 * k); }
     }
     // a soft glow in the color of the next material behind the item, and sparks after crafting
-    const glow = recipe ? TIERS[recipe.tier].color : TIERS.diamond.color;
+    const glow = recipe?.set ? ARMOR_SETS[recipe.set].color : recipe ? TIERS[recipe.tier].color : TIERS.diamond.color;
     c.globalAlpha = 0.06 + 0.03 * Math.sin(this.time * 3) + this.benchFlash * 0.2;
     c.fillStyle = glow;
     for (const r of [24, 17, 11]) { c.beginPath(); c.arc(mid, P.y + 44, r + this.benchFlash * 8, 0, Math.PI * 2); c.fill(); }
@@ -3402,7 +3437,7 @@ export class Game {
     if (this.benchFlash > 0) {
       for (let k = 0; k < 14; k++) {
         const a = (k / 14) * Math.PI * 2 + k, r = 10 + (1 - this.benchFlash) * 34;
-        c.fillStyle = k % 3 ? TIERS[item.tier].color : '#fffbe0';
+        c.fillStyle = k % 3 ? (item.set ? ARMOR_SETS[item.set].color : TIERS[item.tier].color) : '#fffbe0';
         c.globalAlpha = this.benchFlash;
         c.fillRect(Math.round(mid + Math.cos(a) * r), Math.round(P.y + 44 + Math.sin(a) * r * 0.8), 2, 2);
       }
@@ -3411,7 +3446,7 @@ export class Game {
     this.text(itemLabel(item), mid, P.y + 74, this.rarityColor(item), 'center', 6);
     const now = tierStat(item, item.tier);
     this.text(`${now.label} ${now.value}`, mid, P.y + 86, '#ffb3a0', 'center', 5);
-    this.text('Pfeile: wechseln', mid, P.y + P.h - 8, '#6a7190', 'center', 5);
+    this.text(options.length > 1 ? '<> Teil  ^v Rezept' : 'Pfeile: wechseln', mid, P.y + P.h - 8, '#6a7190', 'center', 5);
 
     // right: from which material to which, the stat gain, every material with have/need, the gold, the button
     const rx = P.x + P.w + 8, rw = x + w - 8 - rx;
@@ -3421,21 +3456,37 @@ export class Game {
       return;
     }
     const cxm = rx + rw / 2;
-    this.text(TIERS[item.tier].name, cxm - 10, P.y + 11, TIERS[item.tier].color, 'right', 7);
-    c.fillStyle = '#ffb060'; c.fillRect(cxm - 5, P.y + 7, 8, 2); c.fillRect(cxm + 1, P.y + 5, 2, 6); c.fillRect(cxm + 3, P.y + 6, 1, 4);
-    this.text(TIERS[recipe.tier].name, cxm + 10, P.y + 11, TIERS[recipe.tier].color, 'left', 7);
-    const next = tierStat(item, recipe.tier);
+    // tabs for the recipes of this item: the next material, then the armor sets
+    if (options.length > 1) options.forEach((opt, i) => {
+      const r = L.tab(i), on = i === this.benchOption;
+      const color = opt.set ? ARMOR_SETS[opt.set].color : TIERS[opt.tier].color;
+      c.fillStyle = on ? 'rgba(255,176,96,0.22)' : 'rgba(255,255,255,0.04)'; c.fillRect(r.x, r.y, r.w, r.h);
+      c.strokeStyle = on ? color : 'rgba(192,138,80,0.4)'; c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      this.text(opt.set ? ARMOR_SETS[opt.set].name : 'Stufe', r.x + r.w / 2, r.y + 8, on ? color : '#8a8fa8', 'center', 5);
+    });
+    const next = tierStat(item, recipe.tier, recipe.set ?? item.set);
     const gain = next.value > now.value;
-    this.text(`${now.label} ${now.value} > ${next.value}${gain ? '' : '  (kaum Unterschied)'}`, cxm, P.y + 23, gain ? '#9bff5c' : '#c9b870', 'center', 5);
+    if (recipe.set) {
+      // set recipe: the set name with the worn count, what all four pieces give and the armor of this piece
+      const info = ARMOR_SETS[recipe.set], n = setCount(this.equipment, recipe.set);
+      this.text(`${info.name}-Set  (${n}/4 angezogen)`, cxm, P.y + 9, info.color, 'center', 6);
+      this.text(`4 Teile: ${info.text}`, cxm, P.y + 18, '#e8dcc0', 'center', 5);
+      this.text(`${now.label} ${now.value} > ${next.value}${item.set ? `  (verliert ${ARMOR_SETS[item.set].name})` : ''}`, cxm, P.y + 27, gain ? '#9bff5c' : '#c9b870', 'center', 5);
+    } else {
+      this.text(TIERS[item.tier].name, cxm - 10, P.y + 11, TIERS[item.tier].color, 'right', 7);
+      c.fillStyle = '#ffb060'; c.fillRect(cxm - 5, P.y + 7, 8, 2); c.fillRect(cxm + 1, P.y + 5, 2, 6); c.fillRect(cxm + 3, P.y + 6, 1, 4);
+      this.text(TIERS[recipe.tier].name, cxm + 10, P.y + 11, TIERS[recipe.tier].color, 'left', 7);
+      this.text(`${now.label} ${now.value} > ${next.value}${gain ? '' : '  (kaum Unterschied)'}`, cxm, P.y + 23, gain ? '#9bff5c' : '#c9b870', 'center', 5);
+    }
     const have = materialCounts(pool);
     recipe.materials.forEach((need, i) => {
-      const ly = P.y + 30 + i * 17, got = have[need.id] ?? 0, ok = got >= need.count;
+      const ly = P.y + 32 + i * 17, got = have[need.id] ?? 0, ok = got >= need.count;
       c.fillStyle = ok ? 'rgba(155,255,92,0.07)' : 'rgba(255,77,106,0.07)'; c.fillRect(rx, ly, rw, 16);
       this.drawIcon({ uid: -1, defId: need.id, tier: 'iron', rotation: 0, count: 1 }, rx + 3, ly + 2, 12, 12, 0);
       this.text(ITEMS[need.id].name, rx + 20, ly + 11, '#c9cfdd', 'left', 5);
       this.text(`${got}/${need.count}`, rx + rw - 4, ly + 11, ok ? '#9bff5c' : '#ff4d6a', 'right', 6);
     });
-    const gy = P.y + 30 + recipe.materials.length * 17;
+    const gy = P.y + 32 + recipe.materials.length * 17;
     this.text('Gold', rx + 20, gy + 11, '#c9cfdd', 'left', 5);
     this.text(`${recipe.gold} G`, rx + rw - 4, gy + 11, this.player.gold >= recipe.gold ? '#ffd166' : '#ff4d6a', 'right', 6);
     const B = L.button, ready = canCraft(recipe, pool, this.player.gold);
@@ -3443,7 +3494,8 @@ export class Game {
     const pulse = ready ? 0.18 + 0.08 * Math.sin(this.time * 5) : 0.04;
     c.fillStyle = ready ? `rgba(255,176,96,${pulse + (hover ? 0.1 : 0)})` : `rgba(255,255,255,${pulse})`; c.fillRect(B.x, B.y, B.w, B.h);
     c.strokeStyle = ready ? '#ffb060' : 'rgba(169,176,200,0.3)'; c.strokeRect(B.x + 0.5, B.y + 0.5, B.w - 1, B.h - 1);
-    this.text(ready ? `Zu ${TIERS[recipe.tier].name} schmieden  (Enter)` : 'Es fehlt noch etwas', B.x + B.w / 2, B.y + 12, ready ? '#ffffff' : '#8a8fa8', 'center', 6);
+    const action = recipe.set ? `Zum ${ARMOR_SETS[recipe.set].name}-Set machen` : `Zu ${TIERS[recipe.tier].name} schmieden`;
+    this.text(ready ? `${action}  (Enter)` : 'Es fehlt noch etwas', B.x + B.w / 2, B.y + 12, ready ? '#ffffff' : '#8a8fa8', 'center', 6);
     if (this.toast.life > 0) this.text(this.toast.text, W / 2, y + h - 6, '#ffd166', 'center', 5);
   }
 
@@ -3510,11 +3562,6 @@ function elementColor(element: string): string {
 }
 
 /** The colour ramps of the worn materials, one per armor part of the knight. */
-function knightRamps(worn: WornLook): KnightRamps {
-  const ramp = (tier: Tier | null) => (tier ? TIERS[tier].ramp : null);
-  return { helmet: ramp(worn.helmet), body: ramp(worn.body), legs: ramp(worn.legs), boots: ramp(worn.boots) };
-}
-
 function tierRank(item: Item): number {
   return ['iron', 'silver', 'gold', 'diamond'].indexOf(item.tier);
 }
